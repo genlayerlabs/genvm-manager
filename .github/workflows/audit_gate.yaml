@@ -46,7 +46,7 @@ jobs:
           fi
           echo "::warning::audit skipped by $ACTOR"
           echo "**Audit skipped by @$ACTOR**" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ !inputs.bypass_blocking_advisories }}
       # Lockfiles are tracked in the submodules; no third-party tree is read
       - name: Get source
