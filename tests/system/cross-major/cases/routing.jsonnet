@@ -2,7 +2,7 @@ local util = import 'templates/util.jsonnet';
 local message = import 'templates/message.json';
 
 local route02 = '${executorV02}';
-local route03 = '${executorV03}';
+local route04 = '${executorV04}';
 
 local deploy(slug, address, code) = {
 	slug: slug,
@@ -14,7 +14,7 @@ local deploy(slug, address, code) = {
 	modes: 'l',
 	stable_hash: false,
 	expected_semantics_components: [],
-	reroute_to: if std.startsWith(code, 'v0.2/') then route02 else route03,
+	reroute_to: if std.startsWith(code, 'v0.2/') then route02 else route04,
 };
 
 local call(slug, caller, target, method, route, extra={}) = {
@@ -29,62 +29,62 @@ local call(slug, caller, target, method, route, extra={}) = {
 	expected_semantics_components: ['return', 'kind'],
 } + extra;
 
-local caller03 = '0x1111111111111111111111111111111111111111';
+local caller04 = '0x1111111111111111111111111111111111111111';
 local caller02 = '0x1212121212121212121212121212121212121212';
-local callee03 = '0x1313131313131313131313131313131313131313';
+local callee04 = '0x1313131313131313131313131313131313131313';
 local callee02 = '0x1414141414141414141414141414141414141414';
-local signer03 = '0x1717171717171717171717171717171717171717';
+local signer04 = '0x1717171717171717171717171717171717171717';
 local signerCaller02 = '0x1818181818181818181818181818181818181818';
-local structured03 = '0x1919191919191919191919191919191919191919';
-local userError03 = '0x2020202020202020202020202020202020202020';
+local structured04 = '0x1919191919191919191919191919191919191919';
+local userError04 = '0x2020202020202020202020202020202020202020';
 local userError02 = '0x2121212121212121212121212121212121212121';
 
 local scenarios = [
 	util.chain([
-		deploy('v03-to-v02-caller', caller03, 'v0.3/caller.py'),
-		deploy('v03-to-v02-callee', callee02, 'v0.2/callee.py'),
-		call('v03-to-v02', caller03, callee02, 'call', route02),
+		deploy('v04-to-v02-caller', caller04, 'v0.4/caller.py'),
+		deploy('v04-to-v02-callee', callee02, 'v0.2/callee.py'),
+		call('v04-to-v02', caller04, callee02, 'call', route02),
 	]),
 	util.chain([
-		deploy('v02-to-v03-caller', caller02, 'v0.2/caller.py'),
-		deploy('v02-to-v03-callee', callee03, 'v0.3/callee.py'),
-		call('v02-to-v03', caller02, callee03, 'call', route03, { reroute_to: route02 }),
+		deploy('v02-to-v04-caller', caller02, 'v0.2/caller.py'),
+		deploy('v02-to-v04-callee', callee04, 'v0.4/callee.py'),
+		call('v02-to-v04', caller02, callee04, 'call', route04, { reroute_to: route02 }),
 	]),
 	util.chain([
 		deploy('signer-caller', signerCaller02, 'v0.2/signer_caller.py'),
-		deploy('signer-callee', signer03, 'v0.3/signer.py'),
-		call('signer', signerCaller02, signer03, 'signer', route03, { reroute_to: route02 }),
+		deploy('signer-callee', signer04, 'v0.4/signer.py'),
+		call('signer', signerCaller02, signer04, 'signer', route04, { reroute_to: route02 }),
 	]),
 	util.chain([
 		deploy('structured-error-caller', caller02, 'v0.2/caller.py'),
-		deploy('structured-error-callee', structured03, 'v0.3/structured_error.py'),
-		call('structured-error', caller02, structured03, 'call', route03, { reroute_to: route02 }),
+		deploy('structured-error-callee', structured04, 'v0.4/structured_error.py'),
+		call('structured-error', caller02, structured04, 'call', route04, { reroute_to: route02 }),
 	]),
 	util.chain([
 		deploy('plain-error-caller', caller02, 'v0.2/caller.py'),
-		deploy('plain-error-callee', userError03, 'v0.3/user_error.py'),
-		call('plain-error', caller02, userError03, 'call', route03, { reroute_to: route02 }),
+		deploy('plain-error-callee', userError04, 'v0.4/user_error.py'),
+		call('plain-error', caller02, userError04, 'call', route04, { reroute_to: route02 }),
 	]),
 	util.chain([
-		deploy('plain-error-reverse-caller', caller03, 'v0.3/caller.py'),
+		deploy('plain-error-reverse-caller', caller04, 'v0.4/caller.py'),
 		deploy('plain-error-reverse-callee', userError02, 'v0.2/user_error.py'),
-		call('plain-error-reverse', caller03, userError02, 'call', route02),
+		call('plain-error-reverse', caller04, userError02, 'call', route02),
 	]),
 	util.chain([
-		deploy('null-same-caller', caller03, 'v0.3/caller.py'),
-		deploy('null-same-callee', callee03, 'v0.3/callee.py'),
-		call('null-same-major', caller03, callee03, 'call', null, {
+		deploy('null-same-caller', caller04, 'v0.4/caller.py'),
+		deploy('null-same-callee', callee04, 'v0.4/callee.py'),
+		call('null-same-major', caller04, callee04, 'call', null, {
 			expected_executor_route_requests: [{
-				contract_address: callee03,
+				contract_address: callee04,
 				state_mode: 2,
 				advisory_major: 0,
 			}],
 		}),
 	]),
 	util.chain([
-		deploy('null-mismatch-caller', caller03, 'v0.3/caller.py'),
+		deploy('null-mismatch-caller', caller04, 'v0.4/caller.py'),
 		deploy('null-mismatch-callee', callee02, 'v0.2/callee.py'),
-		call('null-mismatch', caller03, callee02, 'call', null),
+		call('null-mismatch', caller04, callee02, 'call', null),
 	]),
 ];
 

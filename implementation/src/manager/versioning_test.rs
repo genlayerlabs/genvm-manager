@@ -1,8 +1,8 @@
 use super::*;
 
 const V02: &str = "genvm/executor/v0.2";
-const V03: &str = "genvm/executor/v0.3";
-const V03_PATCH: &str = "genvm/executor/v0.3/patch";
+const V04: &str = "genvm/executor/v0.4";
+const V04_PATCH: &str = "genvm/executor/v0.4/patch";
 
 /// The forks of [`live_manifest`] and [`patch_manifest`], `active` on and the rest off.
 fn forks(active: &[&str]) -> chainforks::Active {
@@ -15,14 +15,14 @@ fn forks(active: &[&str]) -> chainforks::Active {
     };
     let json = format!(
         r#"{{
-            "forks": {{ "{V02}": {{}}, "{V03}": {{}}, "{V03_PATCH}": {{ "requires": ["{V03}"] }} }},
+            "forks": {{ "{V02}": {{}}, "{V04}": {{}}, "{V04_PATCH}": {{ "requires": ["{V04}"] }} }},
             "networks": {{ "net": {{ "forks": {{
-                "{V02}": "{}", "{V03}": "{}", "{V03_PATCH}": "{}"
+                "{V02}": "{}", "{V04}": "{}", "{V04_PATCH}": "{}"
             }} }} }}
         }}"#,
         date(V02),
-        date(V03),
-        date(V03_PATCH),
+        date(V04),
+        date(V04_PATCH),
     );
     chainforks::Schedule::parse(&json)
         .unwrap()
@@ -31,14 +31,14 @@ fn forks(active: &[&str]) -> chainforks::Active {
 }
 
 fn all_forks() -> chainforks::Active {
-    forks(&[V02, V03, V03_PATCH])
+    forks(&[V02, V04, V04_PATCH])
 }
 
 /// The manifest the manager ships: two live lines, both semver major zero.
 /// `sha256` is post-install's pin map; the manager must tolerate it.
 fn live_manifest() -> Manifest {
     serde_yaml::from_str(&format!(
-        "runner_forks: []\nexecutor_versions:\n  \"v0.2.17\":\n    fork: {V02}\n  \"v0.3.0-rc7\":\n    fork: {V03}\n    sha256:\n      amd64-linux: \"0000000000000000000000000000000000000000000000000000000000000000\"\n",
+        "runner_forks: []\nexecutor_versions:\n  \"v0.2.17\":\n    fork: {V02}\n  \"v0.4.0-rc7\":\n    fork: {V04}\n    sha256:\n      amd64-linux: \"0000000000000000000000000000000000000000000000000000000000000000\"\n",
     ))
     .unwrap()
 }
@@ -46,7 +46,7 @@ fn live_manifest() -> Manifest {
 /// 3 contiguous patches, the last behind its own fork.
 fn patch_manifest() -> Manifest {
     serde_yaml::from_str(&format!(
-        "runner_forks: []\nexecutor_versions:\n  \"v0.3.0\":\n    fork: {V03}\n  \"v0.3.1\":\n    fork: {V03}\n  \"v0.3.2\":\n    fork: {V03_PATCH}\n",
+        "runner_forks: []\nexecutor_versions:\n  \"v0.4.0\":\n    fork: {V04}\n  \"v0.4.1\":\n    fork: {V04}\n  \"v0.4.2\":\n    fork: {V04_PATCH}\n",
     ))
     .unwrap()
 }
@@ -58,7 +58,7 @@ fn a_major_cannot_separate_two_zero_major_lines() {
     // Both keys are major 0, so the only major matching anything matches both
     // and the newest wins. This is why a version string exists.
     let resolved = resolve_version(&manifest, &all_forks(), |ver, _| ver.major == 0).unwrap();
-    assert_eq!(resolved.orig_key, "v0.3.0-rc7");
+    assert_eq!(resolved.orig_key, "v0.4.0-rc7");
 
     assert!(resolve_version(&manifest, &all_forks(), |ver, _| ver.major == 2).is_none());
 }
@@ -77,8 +77,8 @@ fn a_line_whose_fork_is_inactive_is_skipped() {
 fn lines_are_independent_of_each_other() {
     let manifest = live_manifest();
 
-    let resolved = resolve_version(&manifest, &forks(&[V03]), |_, _| true).unwrap();
-    assert_eq!(resolved.orig_key, "v0.3.0-rc7");
+    let resolved = resolve_version(&manifest, &forks(&[V04]), |_, _| true).unwrap();
+    assert_eq!(resolved.orig_key, "v0.4.0-rc7");
 }
 
 #[test]
@@ -103,29 +103,29 @@ fn a_pattern_matching_nothing_resolves_to_nothing() {
 #[test]
 fn a_newer_patch_the_predicate_rejects_is_skipped() {
     let manifest = patch_manifest();
-    let through_v1 = regex::Regex::new(r"^v0\.3\.[01]$").unwrap();
+    let through_v1 = regex::Regex::new(r"^v0\.4\.[01]$").unwrap();
 
     let resolved =
         resolve_version(&manifest, &all_forks(), |_, key| through_v1.is_match(key)).unwrap();
 
-    assert_eq!(resolved.orig_key, "v0.3.1");
+    assert_eq!(resolved.orig_key, "v0.4.1");
 }
 
 #[test]
 fn a_newer_patch_behind_an_inactive_fork_is_skipped() {
     let manifest = patch_manifest();
 
-    let resolved = resolve_version(&manifest, &forks(&[V03]), |_, _| true).unwrap();
-    assert_eq!(resolved.orig_key, "v0.3.1");
+    let resolved = resolve_version(&manifest, &forks(&[V04]), |_, _| true).unwrap();
+    assert_eq!(resolved.orig_key, "v0.4.1");
 
     let resolved = resolve_version(&manifest, &all_forks(), |_, _| true).unwrap();
-    assert_eq!(resolved.orig_key, "v0.3.2");
+    assert_eq!(resolved.orig_key, "v0.4.2");
 }
 
 #[test]
 fn a_manifest_line_without_a_fork_is_rejected() {
     let err = serde_yaml::from_str::<Manifest>(
-        "runner_forks: []\nexecutor_versions:\n  \"v0.3.0\": {}\n",
+        "runner_forks: []\nexecutor_versions:\n  \"v0.4.0\": {}\n",
     )
     .err()
     .unwrap()
@@ -192,14 +192,14 @@ async fn ctx_with(manifest: &str, default_network: &str) -> anyhow::Result<Ctx> 
 #[tokio::test]
 async fn startup_checks_the_manifest_and_default_network_against_the_schedule() {
     let manifest =
-        format!("runner_forks: []\nexecutor_versions:\n  \"v0.3.0\":\n    fork: {V03}\n");
+        format!("runner_forks: []\nexecutor_versions:\n  \"v0.4.0\":\n    fork: {V04}\n");
     ctx_with(&manifest, "dev").await.unwrap();
 
     let err = format!("{:#}", ctx_with(&manifest, "nowhere").await.err().unwrap());
     assert!(err.contains("unknown network `nowhere`"), "{err}");
 
     let undefined =
-        "runner_forks: []\nexecutor_versions:\n  \"v0.3.0\":\n    fork: genvm/executor/v9\n";
+        "runner_forks: []\nexecutor_versions:\n  \"v0.4.0\":\n    fork: genvm/executor/v9\n";
     let err = format!("{:#}", ctx_with(undefined, "dev").await.err().unwrap());
     assert!(
         err.contains("fork `genvm/executor/v9` is not defined"),
@@ -207,7 +207,7 @@ async fn startup_checks_the_manifest_and_default_network_against_the_schedule() 
     );
 
     let undefined_runner = format!(
-        "runner_forks: [{V03}, {V03}/runners-x]\nexecutor_versions:\n  \"v0.3.0\":\n    fork: {V03}\n"
+        "runner_forks: [{V04}, {V04}/runners-x]\nexecutor_versions:\n  \"v0.4.0\":\n    fork: {V04}\n"
     );
     let err = format!(
         "{:#}",
@@ -215,7 +215,7 @@ async fn startup_checks_the_manifest_and_default_network_against_the_schedule() 
     );
     assert!(
         err.contains("runner fork in manifest")
-            && err.contains("fork `genvm/executor/v0.3/runners-x` is not defined"),
+            && err.contains("fork `genvm/executor/v0.4/runners-x` is not defined"),
         "{err}"
     );
 }
@@ -223,7 +223,7 @@ async fn startup_checks_the_manifest_and_default_network_against_the_schedule() 
 #[test]
 fn a_manifest_without_runner_forks_is_rejected() {
     let err = serde_yaml::from_str::<Manifest>(&format!(
-        "executor_versions:\n  \"v0.3.0\":\n    fork: {V03}\n"
+        "executor_versions:\n  \"v0.4.0\":\n    fork: {V04}\n"
     ))
     .err()
     .unwrap()
@@ -234,13 +234,13 @@ fn a_manifest_without_runner_forks_is_rejected() {
 #[tokio::test]
 async fn a_rejected_reload_keeps_the_previous_manifest() {
     let path = temp_file(&format!(
-        "runner_forks: []\nexecutor_versions:\n  \"v0.3.0\":\n    fork: {V03}\n"
+        "runner_forks: []\nexecutor_versions:\n  \"v0.4.0\":\n    fork: {V04}\n"
     ));
     let ctx = ctx_at(&path, "dev").await.unwrap();
 
     std::fs::write(
         &path,
-        "runner_forks: []\nexecutor_versions:\n  \"v0.3.1\":\n    fork: genvm/executor/v9\n",
+        "runner_forks: []\nexecutor_versions:\n  \"v0.4.1\":\n    fork: genvm/executor/v9\n",
     )
     .unwrap();
     let err = format!("{:#}", ctx.reload_manifest().await.unwrap_err());
@@ -255,7 +255,7 @@ async fn a_rejected_reload_keeps_the_previous_manifest() {
         .unwrap();
     assert_eq!(
         ctx.get_newest_version(&forks).await.unwrap().orig_key,
-        "v0.3.0"
+        "v0.4.0"
     );
 }
 
@@ -264,15 +264,15 @@ async fn a_fork_no_runner_names_passes_startup_and_reaches_the_executor() {
     const NODE: &str = "node/evm_revert_timeouts";
     let schedule = temp_file(&format!(
         r#"{{
-            "forks": {{ "{V03}": {{}}, "{NODE}": {{ "description": "host-side behaviour" }} }},
+            "forks": {{ "{V04}": {{}}, "{NODE}": {{ "description": "host-side behaviour" }} }},
             "networks": {{
-                "dev": {{ "forks": {{ "{V03}": "always", "{NODE}": "always" }} }},
-                "bradbury-phase2": {{ "forks": {{ "{V03}": "always", "{NODE}": "never" }} }}
+                "dev": {{ "forks": {{ "{V04}": "always", "{NODE}": "always" }} }},
+                "bradbury-phase2": {{ "forks": {{ "{V04}": "always", "{NODE}": "never" }} }}
             }}
         }}"#
     ));
     let manifest = temp_file(&format!(
-        "runner_forks: [{V03}]\nexecutor_versions:\n  \"v0.3.0\":\n    fork: {V03}\n"
+        "runner_forks: [{V04}]\nexecutor_versions:\n  \"v0.4.0\":\n    fork: {V04}\n"
     ));
     let ctx = ctx_with_schedule(&manifest, &schedule, Some("bradbury-phase2")).await;
     std::fs::remove_file(schedule).unwrap();
@@ -281,24 +281,24 @@ async fn a_fork_no_runner_names_passes_startup_and_reaches_the_executor() {
 
     let now = "2026-11-12T00:00:00Z".parse().unwrap();
     let dev = ctx.active_forks("dev", now).unwrap();
-    assert_eq!(dev.to_string(), format!("{V03},{NODE}"));
+    assert_eq!(dev.to_string(), format!("{V04},{NODE}"));
     assert_eq!(
         ctx.get_newest_version(&dev).await.unwrap().orig_key,
-        "v0.3.0"
+        "v0.4.0"
     );
 
     let bradbury = ctx.active_forks("bradbury-phase2", now).unwrap();
-    assert_eq!(bradbury.to_string(), V03);
+    assert_eq!(bradbury.to_string(), V04);
     assert_eq!(
         ctx.get_newest_version(&bradbury).await.unwrap().orig_key,
-        "v0.3.0"
+        "v0.4.0"
     );
 }
 
 #[tokio::test]
 async fn startup_without_a_default_network_still_checks_the_manifest() {
     let manifest =
-        format!("runner_forks: []\nexecutor_versions:\n  \"v0.3.0\":\n    fork: {V03}\n");
+        format!("runner_forks: []\nexecutor_versions:\n  \"v0.4.0\":\n    fork: {V04}\n");
     let path = temp_file(&manifest);
     let shipped = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -309,7 +309,7 @@ async fn startup_without_a_default_network_still_checks_the_manifest() {
     ctx.unwrap();
 
     let path = temp_file(
-        "runner_forks: []\nexecutor_versions:\n  \"v0.3.0\":\n    fork: genvm/executor/v9\n",
+        "runner_forks: []\nexecutor_versions:\n  \"v0.4.0\":\n    fork: genvm/executor/v9\n",
     );
     let ctx = ctx_with_schedule(&path, std::path::Path::new(shipped), None).await;
     std::fs::remove_file(path).unwrap();
@@ -322,7 +322,7 @@ async fn startup_without_a_default_network_still_checks_the_manifest() {
 
 #[test]
 fn a_declared_major_is_returned_even_past_the_newest() {
-    assert_eq!(declared_major("v0.3.1", 0), 0);
+    assert_eq!(declared_major("v0.4.1", 0), 0);
     assert_eq!(declared_major("v5.0.0\n", 0), 5);
     assert_eq!(declared_major("7", 0), 7);
 }

@@ -15,7 +15,7 @@ from pathlib import Path
 import genvm_tool.tests
 from genvm_tool.tests.test import Result
 
-UNDEFINED_FORK = 'genvm/executor/v0.3/undefined'
+UNDEFINED_FORK = 'genvm/executor/v0.4/undefined'
 
 
 async def _run_check_install(build_dir: Path) -> tuple[int, str]:
@@ -73,5 +73,5 @@ def collect(ctx: genvm_tool.tests.stage.collection.Context) -> None:
 		ctx.shared.root_dir.joinpath('build', 'info.json').read_text()
 	)
 	_add_undefined_runner_fork_case(
-		ctx, Path(build_info['build_dir']), build_info['executor_versions']['v0.3']
+		ctx, Path(build_info['build_dir']), build_info['executor_versions']['v0.4']
 	)

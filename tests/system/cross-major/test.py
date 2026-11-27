@@ -29,17 +29,17 @@ from origin.process_tree import descendants
 # `_execute` resolves them before any code reaches an executor.
 ASSETS_DIR = Path(__file__).resolve().parent / 'assets'
 
-ADDR_CALLER_V03 = Address('0x' + '31' * 20)
+ADDR_CALLER_V04 = Address('0x' + '31' * 20)
 ADDR_CALLER_V02 = Address('0x' + '21' * 20)
-ADDR_CALLEE_V03 = Address('0x' + '32' * 20)
+ADDR_CALLEE_V04 = Address('0x' + '32' * 20)
 ADDR_CALLEE_V02 = Address('0x' + '22' * 20)
 ADDR_BUSY_V02 = Address('0x' + '23' * 20)
-ADDR_LOOP_V03 = Address('0x' + '33' * 20)
+ADDR_LOOP_V04 = Address('0x' + '33' * 20)
 ADDR_LOOP_V02 = Address('0x' + '24' * 20)
-ADDR_BLOB_V03 = Address('0x' + '36' * 20)
+ADDR_BLOB_V04 = Address('0x' + '36' * 20)
 ADDR_BLOB_CALLER_V02 = Address('0x' + '26' * 20)
-ADDR_STATE_CALLER_V03 = Address('0x' + '38' * 20)
-ADDR_CHAIN_V03 = Address('0x' + '39' * 20)
+ADDR_STATE_CALLER_V04 = Address('0x' + '38' * 20)
+ADDR_CHAIN_V04 = Address('0x' + '39' * 20)
 ADDR_CHAIN_V02 = Address('0x' + '28' * 20)
 ABSENT_CALLEE = Address('0x' + '99' * 20)
 
@@ -54,31 +54,31 @@ _contract_source = functools.partial(
 )
 
 
-CALLER_V03 = _contract_source(3, 'caller')
+CALLER_V04 = _contract_source(4, 'caller')
 CALLER_V02 = _contract_source(2, 'caller')
-STATE_CALLER_V03 = _contract_source(3, 'state_caller')
-CALLEE_V03 = _contract_source(3, 'callee')
+STATE_CALLER_V04 = _contract_source(4, 'state_caller')
+CALLEE_V04 = _contract_source(4, 'callee')
 CALLEE_V02 = _contract_source(2, 'callee')
-BLOB_V03 = _contract_source(3, 'blob')
+BLOB_V04 = _contract_source(4, 'blob')
 BLOB_CALLER_V02 = _contract_source(2, 'blob_caller')
-CHAIN_V03 = _contract_source(3, 'chain')
+CHAIN_V04 = _contract_source(4, 'chain')
 CHAIN_V02 = _contract_source(2, 'chain')
 BUSY_V02 = _contract_source(2, 'busy')
-LOOP_V03 = _contract_source(3, 'loop')
+LOOP_V04 = _contract_source(4, 'loop')
 LOOP_V02 = _contract_source(2, 'loop')
 
 FIXTURES = {
-	'caller-v03': (3, ADDR_CALLER_V03, CALLER_V03),
+	'caller-v04': (4, ADDR_CALLER_V04, CALLER_V04),
 	'caller-v02': (2, ADDR_CALLER_V02, CALLER_V02),
-	'callee-v03': (3, ADDR_CALLEE_V03, CALLEE_V03),
+	'callee-v04': (4, ADDR_CALLEE_V04, CALLEE_V04),
 	'callee-v02': (2, ADDR_CALLEE_V02, CALLEE_V02),
 	'busy-v02': (2, ADDR_BUSY_V02, BUSY_V02),
-	'loop-v03': (3, ADDR_LOOP_V03, LOOP_V03),
+	'loop-v04': (4, ADDR_LOOP_V04, LOOP_V04),
 	'loop-v02': (2, ADDR_LOOP_V02, LOOP_V02),
-	'blob-v03': (3, ADDR_BLOB_V03, BLOB_V03),
+	'blob-v04': (4, ADDR_BLOB_V04, BLOB_V04),
 	'blob-caller-v02': (2, ADDR_BLOB_CALLER_V02, BLOB_CALLER_V02),
-	'state-caller-v03': (3, ADDR_STATE_CALLER_V03, STATE_CALLER_V03),
-	'chain-v03': (3, ADDR_CHAIN_V03, CHAIN_V03),
+	'state-caller-v04': (4, ADDR_STATE_CALLER_V04, STATE_CALLER_V04),
+	'chain-v04': (4, ADDR_CHAIN_V04, CHAIN_V04),
 	'chain-v02': (2, ADDR_CHAIN_V02, CHAIN_V02),
 }
 
@@ -87,8 +87,8 @@ def _wat_data(data: bytes) -> str:
 	return ''.join(f'\\{byte:02x}' for byte in data)
 
 
-def _loop_wat(target: Address, *, caller_line: typing.Literal[2, 3]) -> str:
-	storage_field = 'storage_view' if caller_line == 3 else 'state'
+def _loop_wat(target: Address, *, caller_line: typing.Literal[2, 4]) -> str:
+	storage_field = 'storage_view' if caller_line == 4 else 'state'
 	call = gvm_calldata.encode(
 		{
 			'CallContract': {
@@ -172,15 +172,15 @@ class CrossMajorStep(cross_major.CrossMajorStep):
 	fixture_table = FIXTURES
 
 	async def _after_deploy(self) -> None:
-		if 'loop-v03' not in self.case.fixtures:
+		if 'loop-v04' not in self.case.fixtures:
 			return
-		loop_v03 = await self._compile_wat(
-			_loop_wat(ADDR_LOOP_V02, caller_line=3), self.work_dir / 'loop-v03'
+		loop_v04 = await self._compile_wat(
+			_loop_wat(ADDR_LOOP_V02, caller_line=4), self.work_dir / 'loop-v04'
 		)
 		loop_v02 = await self._compile_wat(
-			_loop_wat(ADDR_LOOP_V03, caller_line=2), self.work_dir / 'loop-v02'
+			_loop_wat(ADDR_LOOP_V04, caller_line=2), self.work_dir / 'loop-v02'
 		)
-		self._replace_code(ADDR_LOOP_V03, LOOP_V03, loop_v03)
+		self._replace_code(ADDR_LOOP_V04, LOOP_V04, loop_v04)
 		self._replace_code(ADDR_LOOP_V02, LOOP_V02, loop_v02)
 
 	async def _compile_wat(self, wat: str, path: Path) -> bytes:
@@ -269,7 +269,7 @@ class CrossMajorStep(cross_major.CrossMajorStep):
 				return self._route(2)
 			return None
 
-		host = await self._new_host(f'lifecycle-{mode}', ADDR_CALLER_V03, resolve)
+		host = await self._new_host(f'lifecycle-{mode}', ADDR_CALLER_V04, resolve)
 		cancellation = asyncio.Event()
 		assert self.manager.process is not None
 		manager_pid = self.manager.process.pid
@@ -281,8 +281,8 @@ class CrossMajorStep(cross_major.CrossMajorStep):
 				async with base_host.ManagerClient(self.manager.uri) as client:
 					state = await client.run(
 						self._raw_request(
-							line=3,
-							address=ADDR_CALLER_V03,
+							line=4,
+							address=ADDR_CALLER_V04,
 							host_path=mock_host.path,
 							deadline='30s' if mode == 'cancel' else '3s',
 						)
@@ -311,13 +311,13 @@ class CrossMajorStep(cross_major.CrossMajorStep):
 		cap bounds client frames on `/ws`, never the executor socketpair."""
 		assert BLOB_BYTES > MANAGER_MAX_MESSAGE_BYTES
 		result = await self._execute(
-			name='large-envelope-v02-to-v03',
+			name='large-envelope-v02-to-v04',
 			line=2,
 			address=ADDR_BLOB_CALLER_V02,
-			calldata=encode_call('send', ADDR_BLOB_V03, BLOB_BYTES),
+			calldata=encode_call('send', ADDR_BLOB_V04, BLOB_BYTES),
 			code=None,
 			resolve_hook=lambda address, _state, _major: (
-				self._route(3) if address == ADDR_BLOB_V03 else None
+				self._route(4) if address == ADDR_BLOB_V04 else None
 			),
 			timeout=60,
 		)
@@ -330,9 +330,9 @@ class CrossMajorStep(cross_major.CrossMajorStep):
 		caller must still observe is a timeout, not the internal error the dead
 		boundary would otherwise produce."""
 		result = await self._execute(
-			name='deadline-v03-to-v02',
-			line=3,
-			address=ADDR_CALLER_V03,
+			name='deadline-v04-to-v02',
+			line=4,
+			address=ADDR_CALLER_V04,
 			calldata=encode_call('call', ADDR_BUSY_V02),
 			code=None,
 			resolve_hook=lambda address, _state, _major: (
@@ -349,8 +349,8 @@ class CrossMajorStep(cross_major.CrossMajorStep):
 		# real: handing it a leader result nothing consumes must be rejected.
 		bogus = await self._execute(
 			name='lvs-mode-is-real',
-			line=3,
-			address=ADDR_CALLER_V03,
+			line=4,
+			address=ADDR_CALLER_V04,
 			calldata=encode_call('call', ADDR_CALLEE_V02),
 			code=None,
 			resolve_hook=lambda address, _state, _major: (
@@ -362,7 +362,7 @@ class CrossMajorStep(cross_major.CrossMajorStep):
 		)
 		assert bogus.result_kind == host_fns.ResultCode.VM_ERROR, bogus
 
-		for line, address in ((2, ADDR_CALLEE_V02), (3, ADDR_CALLER_V03)):
+		for line, address in ((2, ADDR_CALLEE_V02), (4, ADDR_CALLER_V04)):
 			malformed = await self._execute(
 				name=f'malformed-leader-public-data-v0.{line}',
 				line=line,
@@ -412,8 +412,8 @@ class CrossMajorStep(cross_major.CrossMajorStep):
 
 		result = await self._execute(
 			name='unhooked-cross-major',
-			line=3,
-			address=ADDR_CALLER_V03,
+			line=4,
+			address=ADDR_CALLER_V04,
 			calldata=encode_call('call', ADDR_CALLEE_V02),
 			code=None,
 			resolve_hook=resolve,
@@ -434,27 +434,27 @@ class CrossMajorStep(cross_major.CrossMajorStep):
 		in-process one, otherwise the route is consensus-visible."""
 		in_process = await self._execute(
 			name='route-in-process',
-			line=3,
-			address=ADDR_CALLER_V03,
-			calldata=encode_call('call', ADDR_CALLEE_V03),
+			line=4,
+			address=ADDR_CALLER_V04,
+			calldata=encode_call('call', ADDR_CALLEE_V04),
 			code=None,
 			resolve_hook=lambda _address, _state, _major: None,
 			apply_changes=False,
 		)
 		nested = await self._execute(
 			name='route-nested',
-			line=3,
-			address=ADDR_CALLER_V03,
-			calldata=encode_call('call', ADDR_CALLEE_V03),
+			line=4,
+			address=ADDR_CALLER_V04,
+			calldata=encode_call('call', ADDR_CALLEE_V04),
 			code=None,
 			resolve_hook=lambda address, _state, _major: (
-				self._route(3) if address == ADDR_CALLEE_V03 else None
+				self._route(4) if address == ADDR_CALLEE_V04 else None
 			),
 			apply_changes=False,
 		)
 		assert in_process.result_kind == host_fns.ResultCode.RETURN, in_process
 		assert nested.result_kind == host_fns.ResultCode.RETURN, nested
-		assert in_process.result_data == nested.result_data == 303, (in_process, nested)
+		assert in_process.result_data == nested.result_data == 404, (in_process, nested)
 		# The parent's own execution hash folds the callee's small hash, which
 		# commits to the outcome and to nothing about where the callee ran.
 		assert_hashes_agree(
@@ -477,16 +477,16 @@ class CrossMajorStep(cross_major.CrossMajorStep):
 			read_log: list[tuple[Address, public_abi.StorageView]] = []
 
 			def resolve(address, state, _major, nested=nested, resolved=resolved):
-				if address != ADDR_CALLEE_V03:
+				if address != ADDR_CALLEE_V04:
 					return None
 				resolved.append(state)
-				return self._route(3) if nested else None
+				return self._route(4) if nested else None
 
 			result = await self._execute(
 				name=f'state-mode-{"final" if final else "nonfinal"}-{nested}',
-				line=3,
-				address=ADDR_STATE_CALLER_V03,
-				calldata=encode_call('call', ADDR_CALLEE_V03, final),
+				line=4,
+				address=ADDR_STATE_CALLER_V04,
+				calldata=encode_call('call', ADDR_CALLEE_V04, final),
 				code=None,
 				resolve_hook=resolve,
 				apply_changes=False,
@@ -497,15 +497,15 @@ class CrossMajorStep(cross_major.CrossMajorStep):
 				nested,
 				result,
 			)
-			assert result.result_data == 303, (final, nested, result)
+			assert result.result_data == 404, (final, nested, result)
 			assert resolved == [expected], (final, nested, resolved)
-			modes[nested] = {mode for account, mode in read_log if account == ADDR_CALLEE_V03}
+			modes[nested] = {mode for account, mode in read_log if account == ADDR_CALLEE_V04}
 		assert modes[False] == modes[True], (final, modes)
 		assert modes[True] == {expected}, (final, modes)
 
 	def _chain_resolve(self, address, _state, _major):
-		if address == ADDR_CHAIN_V03:
-			return self._route(3)
+		if address == ADDR_CHAIN_V04:
+			return self._route(4)
 		if address == ADDR_CHAIN_V02:
 			return self._route(2)
 		return None
@@ -518,13 +518,13 @@ class CrossMajorStep(cross_major.CrossMajorStep):
 		depth = 6
 		leader, validator, sync = await self._lvs(
 			name='deep-chain',
-			line=3,
-			address=ADDR_CHAIN_V03,
+			line=4,
+			address=ADDR_CHAIN_V04,
 			calldata=encode_call('hop', depth, ADDR_CHAIN_V02),
 			resolve_hook=self._chain_resolve,
 		)
-		# The chain alternates v0.3, v0.2, ..., so it sums 3 and 2 in turn.
-		expected = sum(3 if index % 2 == 0 else 2 for index in range(depth + 1))
+		# The chain alternates v0.4, v0.2, ..., so it sums 4 and 2 in turn.
+		expected = sum(4 if index % 2 == 0 else 2 for index in range(depth + 1))
 		for label, run in (('leader', leader), ('validator', validator), ('sync', sync)):
 			assert run.result_kind == host_fns.ResultCode.RETURN, (label, run)
 			assert run.result_data == expected, (label, run.result_data, expected)
@@ -544,8 +544,8 @@ class CrossMajorStep(cross_major.CrossMajorStep):
 		hosts reporting the same figure must agree on the outcome."""
 		result = await self._execute(
 			name=f'starved-fuel-{fuel}',
-			line=3,
-			address=ADDR_CALLER_V03,
+			line=4,
+			address=ADDR_CALLER_V04,
 			calldata=encode_call('call', ADDR_CALLEE_V02),
 			code=None,
 			resolve_hook=lambda address, _state, _major: (
@@ -557,8 +557,8 @@ class CrossMajorStep(cross_major.CrossMajorStep):
 		assert result.result_kind != host_fns.ResultCode.INTERNAL_ERROR, (fuel, result)
 		repeat = await self._execute(
 			name=f'starved-fuel-{fuel}-again',
-			line=3,
-			address=ADDR_CALLER_V03,
+			line=4,
+			address=ADDR_CALLER_V04,
 			calldata=encode_call('call', ADDR_CALLEE_V02),
 			code=None,
 			resolve_hook=lambda address, _state, _major: (
@@ -613,8 +613,8 @@ class CrossMajorStep(cross_major.CrossMajorStep):
 			resolved.append((address, advisory_major))
 			if address == ADDR_LOOP_V02:
 				return self._route(2)
-			if address == ADDR_LOOP_V03:
-				return self._route(3)
+			if address == ADDR_LOOP_V04:
+				return self._route(4)
 			return None
 
 		result = await self._execute(
@@ -638,11 +638,11 @@ class CrossMajorStep(cross_major.CrossMajorStep):
 			result
 		)
 		assert len(resolved) == 2, len(resolved)
-		# Neither line can report a meaningful major: v0.3 forwards the raw root
+		# Neither line can report a meaningful major: v0.4 forwards the raw root
 		# byte and v0.2 has no such byte at all, so both send the unwritten
 		# default and the host decides on the address alone.
 		assert resolved == [
-			(ADDR_LOOP_V03, 0),
+			(ADDR_LOOP_V04, 0),
 			(ADDR_LOOP_V02, 0),
 		], resolved
 
@@ -662,57 +662,57 @@ def collect(
 		(
 			'large-envelope',
 			'_assert_envelope_ignores_websocket_cap',
-			('blob-caller-v02', 'blob-v03'),
+			('blob-caller-v02', 'blob-v04'),
 			(),
 		),
 		(
 			'unhooked',
 			'_assert_unhooked_stays_in_process',
-			('caller-v03', 'callee-v02'),
+			('caller-v04', 'callee-v02'),
 			(),
 		),
 		(
 			'lvs-validator-mode',
 			'_assert_lvs_validator_mode',
-			('caller-v03', 'callee-v02'),
+			('caller-v04', 'callee-v02'),
 			(),
 		),
 		(
-			'lvs-v03-to-v02',
+			'lvs-v04-to-v02',
 			'_assert_lvs_direction',
-			('caller-v03', 'callee-v02'),
-			('v03-to-v02', 3, ADDR_CALLER_V03, ADDR_CALLEE_V02, 2),
+			('caller-v04', 'callee-v02'),
+			('v04-to-v02', 4, ADDR_CALLER_V04, ADDR_CALLEE_V02, 2),
 		),
 		(
-			'lvs-v02-to-v03',
+			'lvs-v02-to-v04',
 			'_assert_lvs_direction',
-			('caller-v02', 'callee-v03'),
-			('v02-to-v03', 2, ADDR_CALLER_V02, ADDR_CALLEE_V03, 3),
+			('caller-v02', 'callee-v04'),
+			('v02-to-v04', 2, ADDR_CALLER_V02, ADDR_CALLEE_V04, 4),
 		),
 		(
 			'route-hash',
 			'_assert_route_is_hash_invariant',
-			('caller-v03', 'callee-v03'),
+			('caller-v04', 'callee-v04'),
 			(),
 		),
 		(
 			'state-mode-nonfinal',
 			'_assert_state_mode_crosses',
-			('state-caller-v03', 'callee-v03'),
+			('state-caller-v04', 'callee-v04'),
 			(False, public_abi.StorageView.LATEST_DECIDED),
 		),
 		(
 			'state-mode-final',
 			'_assert_state_mode_crosses',
-			('state-caller-v03', 'callee-v03'),
+			('state-caller-v04', 'callee-v04'),
 			(True, public_abi.StorageView.LATEST_FINALIZED),
 		),
-		('deep-chain', '_assert_deep_chain', ('chain-v03', 'chain-v02'), ()),
+		('deep-chain', '_assert_deep_chain', ('chain-v04', 'chain-v02'), ()),
 		*[
 			(
 				f'starved-fuel-{fuel}',
 				'_assert_starved_fuel',
-				('caller-v03', 'callee-v02'),
+				('caller-v04', 'callee-v02'),
 				(fuel,),
 			)
 			for fuel in (0, 1, 1000, 10**6)
@@ -720,43 +720,43 @@ def collect(
 		(
 			'child-failure-missing-method',
 			'_assert_child_failure_is_canonical',
-			('caller-v02', 'blob-v03'),
-			('missing-method', 2, ADDR_CALLER_V02, ADDR_BLOB_V03, 3),
+			('caller-v02', 'blob-v04'),
+			('missing-method', 2, ADDR_CALLER_V02, ADDR_BLOB_V04, 4),
 		),
 		(
 			'child-failure-absent-callee',
 			'_assert_child_failure_is_canonical',
-			('caller-v03',),
-			('absent-callee', 3, ADDR_CALLER_V03, ABSENT_CALLEE, 2),
+			('caller-v04',),
+			('absent-callee', 4, ADDR_CALLER_V04, ABSENT_CALLEE, 2),
 		),
 		(
 			'child-failure-wrong-line',
 			'_assert_child_failure_is_canonical',
-			('caller-v03', 'callee-v02'),
-			('routed-to-wrong-line', 3, ADDR_CALLER_V03, ADDR_CALLEE_V02, 3),
+			('caller-v04', 'callee-v02'),
+			('routed-to-wrong-line', 4, ADDR_CALLER_V04, ADDR_CALLEE_V02, 4),
 		),
 		(
 			'cancel-process-tree',
 			'_assert_cancel_stops_chain',
-			('caller-v03', 'busy-v02'),
+			('caller-v04', 'busy-v02'),
 			(),
 		),
 		(
 			'deadline-process-tree',
 			'_assert_deadline_stops_chain',
-			('caller-v03', 'busy-v02'),
+			('caller-v04', 'busy-v02'),
 			(),
 		),
 		(
 			'nested-timeout',
 			'_assert_nested_deadline_is_timeout',
-			('caller-v03', 'busy-v02'),
+			('caller-v04', 'busy-v02'),
 			(),
 		),
 		(
 			'resolve-recursion',
 			'_assert_resolve_loop_recursion',
-			('loop-v03', 'loop-v02'),
+			('loop-v04', 'loop-v02'),
 			(),
 		),
 	]

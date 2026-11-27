@@ -38,10 +38,7 @@ fn the_shipped_schedule_is_valid() {
     // Real networks belong to the hosts, which pass their own schedules
     assert_eq!(schedule.networks.keys().collect::<Vec<_>>(), ["dev"]);
     let dev = schedule.active("dev", at("1970-01-01T00:00:00Z")).unwrap();
-    assert_eq!(
-        dev.to_string(),
-        "genvm/executor/v0.2,genvm/executor/v0.3,genvm/executor/v0.4"
-    );
+    assert_eq!(dev.to_string(), "genvm/executor/v0.2,genvm/executor/v0.4");
 }
 
 #[test]
