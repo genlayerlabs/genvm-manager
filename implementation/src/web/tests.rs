@@ -28,20 +28,41 @@ fn modules_path(rel: &str) -> String {
 /// `head` (status line + headers, `Content-Length` is appended) and `body`.
 /// No Chromium and no egress past loopback.
 async fn serve_sidecar(head: &'static str, body: &'static [u8]) -> std::net::SocketAddr {
+    serve_counted_sidecar(head, body).await.0
+}
+
+/// [`serve_sidecar`] that also counts the requests it answered
+async fn serve_counted_sidecar(
+    head: &'static str,
+    body: &'static [u8],
+) -> (std::net::SocketAddr, Arc<std::sync::atomic::AtomicUsize>) {
     let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = server.local_addr().unwrap();
+    let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = requests.clone();
 
     tokio::spawn(async move {
         while let Ok((mut client, _)) = server.accept().await {
             common::tests::read_request_head(&mut client).await;
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let response = format!("{head}Content-Length: {}\r\n\r\n", body.len());
-            client.write_all(response.as_bytes()).await.unwrap();
-            client.write_all(body).await.unwrap();
-            client.shutdown().await.unwrap();
+            // A client that stops reading early, e.g. past its size limit, is fine
+            let _ = client.write_all(response.as_bytes()).await;
+            let _ = client.write_all(body).await;
+            let _ = client.shutdown().await;
         }
     });
 
-    addr
+    (addr, requests)
+}
+
+/// The sidecar's success path for a page that loaded
+async fn serve_sidecar_page_ok() -> (std::net::SocketAddr, Arc<std::sync::atomic::AtomicUsize>) {
+    serve_counted_sidecar(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nResulting-Status: 200\r\n",
+        b"page text",
+    )
+    .await
 }
 
 /// The sidecar's success path: `200` with the *page's* status reported in
@@ -154,6 +175,10 @@ async fn sidecar_down() -> std::net::SocketAddr {
 }
 
 fn test_config(webdriver_host: String) -> config::Config {
+    test_config_hosts(vec![webdriver_host])
+}
+
+fn test_config_hosts(webdriver_host: Vec<String>) -> config::Config {
     config::Config {
         webdriver_host,
         extra_tld: Vec::new(),
@@ -637,4 +662,150 @@ async fn render_sidecar_local_network_fault_names_the_local_network_on_the_wire(
         }
         genvm_modules_interfaces::Result::Ok(_) => panic!("expected Render to fail"),
     }
+}
+
+// -- several webdrivers, a single retry ---------------------------------
+
+fn requests(counter: &std::sync::atomic::AtomicUsize) -> usize {
+    counter.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+#[test]
+fn webdriver_host_accepts_one_url_or_a_list() {
+    #[derive(serde_derive::Deserialize)]
+    struct Hosts {
+        #[serde(deserialize_with = "config::one_or_more_urls")]
+        webdriver_host: Vec<String>,
+    }
+    let parse = |v: serde_json::Value| serde_json::from_value::<Hosts>(v).map(|h| h.webdriver_host);
+
+    assert_eq!(
+        parse(serde_json::json!({ "webdriver_host": "http://a:4444" })).unwrap(),
+        vec!["http://a:4444"]
+    );
+    assert_eq!(
+        parse(serde_json::json!({ "webdriver_host": ["http://a:4444", "http://b:4444"] })).unwrap(),
+        vec!["http://a:4444", "http://b:4444"]
+    );
+    assert!(parse(serde_json::json!({ "webdriver_host": [] })).is_err());
+}
+
+/// Whichever host `Render` starts on, a dead one is skipped
+#[tokio::test]
+async fn render_fails_over_to_the_next_webdriver() {
+    common::tests::setup();
+
+    let down = sidecar_down().await;
+    let (up, served) = serve_sidecar_page_ok().await;
+    let config = sync::DArc::new(test_config_hosts(vec![
+        format!("http://{down}"),
+        format!("http://{up}"),
+    ]));
+
+    for _ in 0..8 {
+        match render(&config, "https://example.com/").await.unwrap() {
+            web_iface::RenderAnswer::Text(text) => assert_eq!(text, "page text"),
+            _ => panic!("expected a text answer"),
+        }
+    }
+    assert_eq!(requests(&served), 8);
+}
+
+#[tokio::test]
+async fn render_retries_failed_webdrivers_only_once() {
+    common::tests::setup();
+
+    let body = br#"{"error":"Internal server error"}"#;
+    let head = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\n";
+    let (a, a_served) = serve_counted_sidecar(head, body).await;
+    let (b, b_served) = serve_counted_sidecar(head, body).await;
+    let (c, c_served) = serve_counted_sidecar(head, body).await;
+    let config = sync::DArc::new(test_config_hosts(vec![
+        format!("http://{a}"),
+        format!("http://{b}"),
+        format!("http://{c}"),
+    ]));
+
+    let err = render_err(&config, "https://example.com/").await;
+
+    assert!(err.fatal, "{err:?}");
+    assert!(
+        err.causes.contains(&"WEBDRIVER_UNAVAILABLE".to_owned()),
+        "{:?}",
+        err.causes
+    );
+    let served = [
+        requests(&a_served),
+        requests(&b_served),
+        requests(&c_served),
+    ];
+    assert_eq!(served.iter().sum::<usize>(), 2, "{served:?}");
+    assert!(
+        served.iter().all(|&n| n <= 1),
+        "retried the same host: {served:?}"
+    );
+}
+
+/// With 1 host the retry goes to that host again, e.g. past a restart
+#[tokio::test]
+async fn render_retries_a_lone_webdriver() {
+    common::tests::setup();
+
+    let (addr, served) = serve_counted_sidecar(
+        "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\n",
+        b"unhealthy",
+    )
+    .await;
+    let config = sync::DArc::new(test_config(format!("http://{addr}")));
+
+    let err = render_err(&config, "https://example.com/").await;
+
+    assert!(err.fatal, "{err:?}");
+    assert_eq!(requests(&served), 2);
+}
+
+/// The page did not fit the contract's size limit: another host would render
+/// the same page and fail the same way
+#[tokio::test]
+async fn render_does_not_retry_an_oversized_page() {
+    common::tests::setup();
+
+    let body: &'static [u8] = Box::leak(vec![b'x'; 2 * 1024 * 1024].into_boxed_slice());
+    let (addr, served) = serve_counted_sidecar(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nResulting-Status: 200\r\n",
+        body,
+    )
+    .await;
+    let config = sync::DArc::new(test_config(format!("http://{addr}")));
+
+    let err = render_err(&config, "https://example.com/").await;
+
+    assert!(
+        err.causes.contains(&"READING_BODY".to_owned()),
+        "{:?}",
+        err.causes
+    );
+    assert_eq!(requests(&served), 1);
+}
+
+/// A page failure is an observation, not a webdriver fault
+#[tokio::test]
+async fn render_does_not_retry_a_page_failure() {
+    common::tests::setup();
+
+    let (addr, served) = serve_counted_sidecar(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nResulting-Status: 404\r\n",
+        b"Not Found",
+    )
+    .await;
+    let config = sync::DArc::new(test_config(format!("http://{addr}")));
+
+    let err = render_err(&config, "https://example.com/").await;
+
+    assert!(
+        err.causes.contains(&"WEBPAGE_LOAD_FAILED".to_owned()),
+        "{:?}",
+        err.causes
+    );
+    assert_eq!(requests(&served), 1);
 }

@@ -86,7 +86,7 @@ async fn create_web_vm(webdriver_host: String) -> scripting::UserVM<(), (), Test
             // `allowed_tld`) are populated.
             let web = vm.create_table()?;
             let config = vm.create_table()?;
-            config.set("webdriver_host", webdriver_host)?;
+            config.set("webdriver_host", vec![webdriver_host])?;
             config.set("always_allow_hosts", vm.create_table()?)?;
             web.set("config", config)?;
 

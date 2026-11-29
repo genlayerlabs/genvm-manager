@@ -5,6 +5,21 @@ local function status_is_good(status)
 	return status >= 200 and status < 300 or status == 304
 end
 
+-- The sidecar was unreachable or answered with an error status. Anything else,
+-- such as a page over the size limit, would fail the same way on another one
+local function is_retryable_sidecar_failure(e)
+	local err = lib.rs.as_user_error(e)
+	if err == nil then
+		return false
+	end
+	for _, cause in ipairs(err.causes) do
+		if cause == "SENDING_REQUEST" or cause == "STATUS_NOT_OK" then
+			return true
+		end
+	end
+	return false
+end
+
 function Render(ctx, payload)
 	---@cast payload WebRenderPayload
 	web.check_url(payload.url)
@@ -28,14 +43,36 @@ function Render(ctx, payload)
 	-- is contract-controlled: a failure there IS an observation, so it is
 	-- lowered to non-fatal. The page's own outcome likewise arrives as a `200`
 	-- plus a `resulting-status` header and is handled further down, non-fatally.
-	local success, result = pcall(lib.rs.request, ctx, {
-		method = "GET",
-		url = web.rs.config.webdriver_host .. "/render" .. url_params,
-		headers = {},
-		error_on_status = true,
-		response_body_max_size = payload.size_limit,
-		unfiltered = true,
-	})
+	--
+	-- A sidecar failure is retried once, on the next configured sidecar, so a
+	-- single one being restarted costs no render.
+	local function render_on(host)
+		return pcall(lib.rs.request, ctx, {
+			method = "GET",
+			url = host .. "/render" .. url_params,
+			headers = {},
+			error_on_status = true,
+			response_body_max_size = payload.size_limit,
+			unfiltered = true,
+		})
+	end
+
+	local hosts = web.rs.config.webdriver_host
+	local first = math.floor(lib.rs.random_float() * #hosts) + 1
+	local success, result = render_on(hosts[first])
+
+	if not success and is_retryable_sidecar_failure(result) then
+		local next_host = hosts[first % #hosts + 1]
+		lib.log {
+			level = "warning",
+			audience = "operator",
+			message = "webdriver failed, retrying on the next one",
+			host = hosts[first],
+			next_host = next_host,
+			error = result,
+		}
+		success, result = render_on(next_host)
+	end
 
 	if not success then
 		web.reraise_as_webdriver_unavailable(result)
