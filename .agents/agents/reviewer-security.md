@@ -16,7 +16,7 @@ and cite that priority. Do not restate its contents in your report; reference it
 
 Diff against the active dev branch, not `main`:
 
-- Default to `v0.3-dev` (or the current `v0.x-dev`) — confirm with
+- Default to `v0.6-dev` (or the current `v0.x-dev`) — confirm with
   `git branch -a | grep dev`; fall back to `main` only if none exists.
 - State the base in one line; ignore commits already on it.
 - `git log --oneline <base>..HEAD` / `git diff --stat <base>..HEAD`, then read the

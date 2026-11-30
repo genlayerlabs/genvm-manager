@@ -200,7 +200,7 @@ def collect(ctx: genvm_tool.tests.stage.collection.Context) -> None:
 	script = (
 		ctx.shared.root_dir
 		/ 'executors'
-		/ 'v0.3.x'
+		/ 'v0.4.x'
 		/ 'runners'
 		/ 'support'
 		/ 'scripts'

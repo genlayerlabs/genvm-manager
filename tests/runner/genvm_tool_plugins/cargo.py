@@ -429,7 +429,7 @@ def cargo_fuzz(
 	name: str,
 ):
 	desc = desc.with_tags(
-		['rust', 'fuzz', 'needs-fuzz']
+		['rust', 'needs-fuzz']
 		+ source_tags.from_source(ctx, rust_root_dir / 'fuzz' / f'{name}.rs')
 	)._replace(
 		**afl.pool_usage(ctx),

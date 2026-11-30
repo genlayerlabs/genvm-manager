@@ -29,7 +29,7 @@ Sandbox escape and native UB are AFL's job, not this one
 
 ## Before you can find anything
 
-Nothing. The v0.3 line tracks committed `.hash` sidecars. Probes use
+Nothing. The v0.4 line tracks committed `.hash` sidecars. Probes use
 `stable_hash: false` to compare leader, validator and sync within each run
 without creating sidecars. Leave the line's `save-hashes` setting alone.
 
@@ -39,7 +39,7 @@ including that one. That was a footgun and it is gone.)
 ## Where to work
 
 Probes are throwaway. Write them to
-`executors/v0.3.x/tests/integration/claude/_scratch/<slug>/`, which is
+`executors/v0.4.x/tests/integration/claude/_scratch/<slug>/`, which is
 gitignored, and delete them at the end of the session. Collection is a glob over
 `tests/integration/**/*.jsonnet`, so nothing has to be registered — but it drops
 files whose *name* starts with `_`, so name the jsonnet after the slug and leave
@@ -48,7 +48,7 @@ the underscore to the directory.
 A probe that finds something is **not** promoted by you: hand it to the user,
 who decides where it belongs in the real test tree. A probe that finds nothing
 dies, leaving a paragraph in
-`executors/v0.3.x/tests/integration/claude/intelligence/EXPLORED_PATHS.md`
+`executors/v0.4.x/tests/integration/claude/intelligence/EXPLORED_PATHS.md`
 saying what was ruled out and how — that file is the only thing that survives
 between sessions, so it is worth writing well.
 
@@ -69,8 +69,7 @@ stable_hash: false,                  // compare against the leader's runtime has
 ```
 
 and on the top-level object `tags: ['stable']`, which tells the harness the case
-needs neither LLM keys nor a webdriver. The `fuzz` tag some in-tree cases also
-carry is a human label with no effect on how the case runs.
+needs neither LLM keys nor a webdriver.
 
 Two things about contract sources:
 

@@ -4,7 +4,7 @@
 
 1. **Manager**, the umbrella — this repo: `flake.nix`, `implementation/`,
    `runners/`, `support/`, `install/`
-2. **Executor lines** — `executors/v0.2.x`, `executors/v0.3.x`, `executors/v0.4.x`: checkouts of
+2. **Executor lines** — `executors/v0.2.x`, `executors/v0.4.x`: checkouts of
    the **same** repo, `genlayerlabs/genvm-executor`, on different branches.
    Each line's `manifest.json` owns its `executor-version`
 3. **`libs/unhardcoded-engine`** — the LLM policy engine used by
@@ -44,8 +44,8 @@ The manager pins each submodule by a gitlink, so the order matters:
 2. `git add executors/<line>.x` in the manager
 3. Commit the manager: code and gitlink bumps together
 
-Verify with `git ls-tree HEAD executors/v0.3.x` against
-`git -C executors/v0.3.x rev-parse HEAD`. To reshape unpushed history:
+Verify with `git ls-tree HEAD executors/v0.4.x` against
+`git -C executors/v0.4.x rev-parse HEAD`. To reshape unpushed history:
 `git reset --mixed <base>`, re-stage per commit, re-bump the gitlink
 
 ## Pre-Commit Hooks
@@ -70,7 +70,7 @@ compares against the last fetch) and prints one aggregated
 `suggested_push_command`, `none` while anything is not ready
 
 ```bash
-git -C executors/v0.3.x push origin pr/v0.3/feat/<name>
+git -C executors/v0.4.x push origin pr/v0.4/feat/<name>
 git push origin feat/<name>
 ```
 

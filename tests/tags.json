@@ -3,7 +3,6 @@
     "unit": "In-crate or single-file test of one component",
     "integration": "Manager-driven case: a jsonnet case or a tests/system suite",
     "example": "Compilation-only check of an example",
-    "fuzz": "Randomized or property test",
     "bench": "Benchmark, measured rather than asserted",
     "rust": "Rust code under test",
     "python": "Python code under test",

@@ -6,7 +6,7 @@ Invoked by .github/workflows/branch_executor_prs.yaml when a manager PR is opene
 against a dev branch or its head is pushed (`synchronize`), so mirror branches
 pushed after the PR opens still get linked. The manager release line (e.g. v0.6)
 is independent of the
-executor lines it ships (v0.2, v0.3): one manager PR bundles the work of EVERY
+executor lines it ships (v0.2, v0.4): one manager PR bundles the work of EVERY
 active executor line, each on its own line-namespaced mirror branch in the shared
 genvm-executor repo (`pr/<line>/<feature>`, see genvm_tool.common.Repo.feature_branch).
 
