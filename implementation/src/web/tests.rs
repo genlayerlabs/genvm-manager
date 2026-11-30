@@ -711,6 +711,103 @@ async fn render_fails_over_to_the_next_webdriver() {
     assert_eq!(requests(&served), 8);
 }
 
+/// Renders until `Render` has started on the failing host at least once, which
+/// a random start makes all but certain within the bound
+#[tokio::test]
+async fn render_fails_over_from_an_erroring_webdriver() {
+    common::tests::setup();
+
+    let (failing, failed) = serve_counted_sidecar(
+        "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\n",
+        br#"{"error":"Internal server error"}"#,
+    )
+    .await;
+    let (up, served) = serve_sidecar_page_ok().await;
+    let config = sync::DArc::new(test_config_hosts(vec![
+        format!("http://{failing}"),
+        format!("http://{up}"),
+    ]));
+
+    let mut renders = 0;
+    while requests(&failed) == 0 && renders < 64 {
+        match render(&config, "https://example.com/").await.unwrap() {
+            web_iface::RenderAnswer::Text(text) => assert_eq!(text, "page text"),
+            _ => panic!("expected a text answer"),
+        }
+        renders += 1;
+    }
+    assert_eq!(requests(&failed), 1, "never started on the failing host");
+    assert_eq!(requests(&served), renders);
+}
+
+/// A `400` means the module and the sidecar disagree about the query, which
+/// every sidecar of the same version would answer the same way
+#[tokio::test]
+async fn render_does_not_retry_a_sidecar_bad_request() {
+    common::tests::setup();
+
+    let (addr, served) = serve_counted_sidecar(
+        "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n",
+        br#"{"error":"Missing url parameter"}"#,
+    )
+    .await;
+    let config = sync::DArc::new(test_config(format!("http://{addr}")));
+
+    let err = render_err(&config, "https://example.com/").await;
+
+    assert!(err.fatal, "{err:?}");
+    assert_eq!(requests(&served), 1);
+}
+
+/// `Render` skips the retry for a timed-out sidecar, which would otherwise
+/// cost a second full client timeout
+#[tokio::test]
+async fn a_timed_out_request_is_flagged() {
+    common::tests::setup();
+
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = server.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((mut client, _)) = server.accept().await {
+            common::tests::read_request_head(&mut client).await;
+            held.push(client);
+        }
+    });
+
+    let url = format!("http://{addr}/render");
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_millis(200))
+        .build()
+        .unwrap();
+    let metrics = sync::DArc::new(scripting::Metrics::default());
+    let err = scripting::send_request_get_lua_compatible_response_bytes(
+        &metrics,
+        &url,
+        client.get(&url),
+        true,
+        usize::MAX,
+    )
+    .await
+    .err()
+    .expect("expected the request to time out");
+    let err = scripting::try_unwrap_any_err(err).expect("expected a module error");
+
+    assert!(
+        err.causes.contains(&"SENDING_REQUEST".to_owned()),
+        "{:?}",
+        err.causes
+    );
+    assert!(
+        matches!(
+            err.ctx.get("timed_out"),
+            Some(genvm_modules_interfaces::GenericValue::Bool(true))
+        ),
+        "{:?}",
+        err.ctx
+    );
+}
+
 #[tokio::test]
 async fn render_retries_failed_webdrivers_only_once() {
     common::tests::setup();

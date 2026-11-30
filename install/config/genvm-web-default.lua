@@ -5,16 +5,19 @@ local function status_is_good(status)
 	return status >= 200 and status < 300 or status == 304
 end
 
--- The sidecar was unreachable or answered with an error status. Anything else,
--- such as a page over the size limit, would fail the same way on another one
-local function is_retryable_sidecar_failure(e)
-	local err = lib.rs.as_user_error(e)
-	if err == nil then
+-- The sidecar was unreachable or answered with a 5xx. Anything else, such as a
+-- page over the size limit or a rejected query, would fail the same way on
+-- another one, and a timeout would cost a second full client timeout
+local function is_retryable_sidecar_failure(err)
+	if err == nil or err.ctx.timed_out then
 		return false
 	end
 	for _, cause in ipairs(err.causes) do
-		if cause == "SENDING_REQUEST" or cause == "STATUS_NOT_OK" then
+		if cause == "SENDING_REQUEST" then
 			return true
+		end
+		if cause == "STATUS_NOT_OK" then
+			return (tonumber(err.ctx.status) or 0) >= 500
 		end
 	end
 	return false
@@ -61,7 +64,8 @@ function Render(ctx, payload)
 	local first = math.floor(lib.rs.random_float() * #hosts) + 1
 	local success, result = render_on(hosts[first])
 
-	if not success and is_retryable_sidecar_failure(result) then
+	local failure = not success and lib.rs.as_user_error(result) or nil
+	if is_retryable_sidecar_failure(failure) then
 		local next_host = hosts[first % #hosts + 1]
 		lib.log {
 			level = "warning",
@@ -69,7 +73,7 @@ function Render(ctx, payload)
 			message = "webdriver failed, retrying on the next one",
 			host = hosts[first],
 			next_host = next_host,
-			error = result,
+			error = failure,
 		}
 		success, result = render_on(next_host)
 	end
