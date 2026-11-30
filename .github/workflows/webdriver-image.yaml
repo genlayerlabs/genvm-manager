@@ -17,6 +17,8 @@ jobs:
     name: Build and push webdriver image
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # Holds DOCKER_PASSWORD; restricted to release refs and gated on approval
+    environment: dockerhub-webdriver
 
     permissions:
       contents: read
