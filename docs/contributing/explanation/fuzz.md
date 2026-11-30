@@ -7,7 +7,7 @@ that: `std` seeds tokio's scheduler and every `HashMap` from `getrandom`, so two
 runs over one input take different task orders and different bucket layouts, and
 an input AFL saved as a crash need not crash again
 
-So fuzz cases — and no other test — run with `crates/fuzzing/preload` in
+So AFL cases — and no other test — run with `crates/fuzzing/preload` in
 `AFL_PRELOAD`, a shim whose `getrandom`/`getentropy` hand out a fixed sequence.
 AFL turns that into an `LD_PRELOAD` for the target alone, which is why it is a
 preload rather than a patch: the seeding happens in `std`, below any code this

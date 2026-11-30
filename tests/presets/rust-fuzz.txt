@@ -1,1 +1,1 @@
-rust & fuzz
+rust & needs-fuzz

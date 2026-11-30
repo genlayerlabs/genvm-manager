@@ -301,7 +301,7 @@ the per-recipient ``call_key`` wildcard. If no candidate matches, the external
 message uses the legacy unallocated path and consumes only its receipt cost.
 Existing but exhausted candidates yield an allocation-budget error.
 
-The default v0.3 fee expressions reject external reservations and receipts with
+The default v0.4 fee expressions reject external reservations and receipts with
 ``fee below_minimum`` unless ``node.lockedReceiptGasPrice`` is positive, including
 external messages without a matching allocation
 
@@ -370,7 +370,7 @@ configured lifecycle, including appeals; the remainder becomes the child's
 message-fee bucket. A zero declared budget is rejected with
 ``fee below_minimum`` on both funding paths. External messages declare zero
 
-The transaction-pinned primary quote is not in v0.3 host input yet, so the
+The transaction-pinned primary quote is not in v0.4 host input yet, so the
 existing local primary-fee calculation supplies each child quote
 
 The Python SDK takes ``use_balance: UseBalanceParams | None`` on calls,
@@ -384,7 +384,7 @@ before decoding its elements. The Python flattener has the same 1,024-element
 limit, including for cyclic input. Grant admission separately enforces the
 24-node limit, parent topology, duplicate sibling keys and budget inequalities
 
-The v0.3 primary reserve includes successful-appellant profit for each configured
+The v0.4 primary reserve includes successful-appellant profit for each configured
 appeal slot. The bond is the next normal round's time-unit cost, including its
 rotations, multiplied by the child's price cap. Its profit reserve is
 ``bond + floor(bond / 2)``; the developer/DAO overlay applies only to time-unit
@@ -394,13 +394,13 @@ The manager input ``message_fee_allocation`` contains only the allocations match
 by this execution. Each carries a required ``children_budget`` and opaque
 ``subtree`` bytes. The host sums the direct descendants' budgets and encodes
 the matched subtree with any proof required by the transaction's pinned
-storage mode. Both executors forward those bytes unchanged; v0.3 charges their
+storage mode. Both executors forward those bytes unchanged; v0.4 charges their
 full length against receipt gas, submitted-message bytes and memory. The subtree
 includes the matched root; it is not merely an encoding of its descendants
 
 ``children_budget`` funds onward messages per emission; it is
 not the unspent allocation allowance or consumption from earlier generations.
-All v0.3 internal emissions reject zero time-unit, storage or receipt price caps
+All v0.4 internal emissions reject zero time-unit, storage or receipt price caps
 with ``Inval`` before charging fees or appending an emission
 
 When the manager input carries ``message_fee_cascade``, a top-level execution

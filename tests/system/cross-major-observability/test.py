@@ -19,12 +19,12 @@ from origin import host_fns, public_abi
 from origin.calldata import Address
 
 ADDR_CALLER_V02 = Address('0x' + '41' * 20)
-ADDR_OBSERVER_V03 = Address('0x' + '42' * 20)
-ADDR_HELPER_V03 = Address('0x' + '43' * 20)
-ADDR_SELF_V03 = Address('0x' + '44' * 20)
-ADDR_TRAP_V03 = Address('0x' + '45' * 20)
-ADDR_USER_ERROR_V03 = Address('0x' + '46' * 20)
-ADDR_CHAIN_V03 = Address('0x' + '47' * 20)
+ADDR_OBSERVER_V04 = Address('0x' + '42' * 20)
+ADDR_HELPER_V04 = Address('0x' + '43' * 20)
+ADDR_SELF_V04 = Address('0x' + '44' * 20)
+ADDR_TRAP_V04 = Address('0x' + '45' * 20)
+ADDR_USER_ERROR_V04 = Address('0x' + '46' * 20)
+ADDR_CHAIN_V04 = Address('0x' + '47' * 20)
 ADDR_CHAIN_V02 = Address('0x' + '48' * 20)
 ABSENT = Address('0x' + '99' * 20)
 
@@ -39,22 +39,22 @@ _contract_source = functools.partial(
 )
 
 CALLER_V02 = _contract_source(2, 'caller')
-OBSERVER_V03 = _contract_source(3, 'observer')
-HELPER_V03 = _contract_source(3, 'helper')
-SELF_V03 = _contract_source(3, 'self_recursion')
-TRAP_V03 = _contract_source(3, 'trap')
-USER_ERROR_V03 = _contract_source(3, 'user_error')
-CHAIN_V03 = _contract_source(3, 'chain')
+OBSERVER_V04 = _contract_source(4, 'observer')
+HELPER_V04 = _contract_source(4, 'helper')
+SELF_V04 = _contract_source(4, 'self_recursion')
+TRAP_V04 = _contract_source(4, 'trap')
+USER_ERROR_V04 = _contract_source(4, 'user_error')
+CHAIN_V04 = _contract_source(4, 'chain')
 CHAIN_V02 = _contract_source(2, 'chain')
 
 FIXTURES = {
 	'caller-v02': (2, ADDR_CALLER_V02, CALLER_V02),
-	'observer-v03': (3, ADDR_OBSERVER_V03, OBSERVER_V03),
-	'helper-v03': (3, ADDR_HELPER_V03, HELPER_V03),
-	'self-v03': (3, ADDR_SELF_V03, SELF_V03),
-	'trap-v03': (3, ADDR_TRAP_V03, TRAP_V03),
-	'user-error-v03': (3, ADDR_USER_ERROR_V03, USER_ERROR_V03),
-	'chain-v03': (3, ADDR_CHAIN_V03, CHAIN_V03),
+	'observer-v04': (4, ADDR_OBSERVER_V04, OBSERVER_V04),
+	'helper-v04': (4, ADDR_HELPER_V04, HELPER_V04),
+	'self-v04': (4, ADDR_SELF_V04, SELF_V04),
+	'trap-v04': (4, ADDR_TRAP_V04, TRAP_V04),
+	'user-error-v04': (4, ADDR_USER_ERROR_V04, USER_ERROR_V04),
+	'chain-v04': (4, ADDR_CHAIN_V04, CHAIN_V04),
 	'chain-v02': (2, ADDR_CHAIN_V02, CHAIN_V02),
 }
 
@@ -79,19 +79,19 @@ class ObservabilityStep(cross_major.CrossMajorStep):
 			)
 		return leader, validator, sync
 
-	def _route_v03(self, address, _state, _major):
+	def _route_v04(self, address, _state, _major):
 		if address in {
-			ADDR_OBSERVER_V03,
-			ADDR_SELF_V03,
-			ADDR_TRAP_V03,
-			ADDR_USER_ERROR_V03,
+			ADDR_OBSERVER_V04,
+			ADDR_SELF_V04,
+			ADDR_TRAP_V04,
+			ADDR_USER_ERROR_V04,
 		}:
-			return self._route(3)
+			return self._route(4)
 		return None
 
 	def _route_chain(self, address, _state, _major):
-		if address == ADDR_CHAIN_V03:
-			return self._route(3)
+		if address == ADDR_CHAIN_V04:
+			return self._route(4)
 		if address == ADDR_CHAIN_V02:
 			return self._route(2)
 		return None
@@ -102,8 +102,8 @@ class ObservabilityStep(cross_major.CrossMajorStep):
 		# being vacuous because both requests accidentally ran as sync.
 		bogus = await self._execute(
 			name='validator-mode-is-real',
-			line=3,
-			address=ADDR_CHAIN_V03,
+			line=4,
+			address=ADDR_CHAIN_V04,
 			calldata=encode_call('hop', 1, ADDR_CHAIN_V02),
 			code=None,
 			resolve_hook=self._route_chain,
@@ -118,17 +118,17 @@ class ObservabilityStep(cross_major.CrossMajorStep):
 
 		def resolve(address, state, major):
 			routes.append(address)
-			return self._route_v03(address, state, major)
+			return self._route_v04(address, state, major)
 
 		leader, validator, sync = await self._lvs_agreeing(
 			name='context',
 			line=2,
 			address=ADDR_CALLER_V02,
-			calldata=encode_call('context', ADDR_OBSERVER_V03),
+			calldata=encode_call('context', ADDR_OBSERVER_V04),
 			resolve_hook=resolve,
 		)
 		expected = {
-			'contract': ADDR_OBSERVER_V03.as_hex,
+			'contract': ADDR_OBSERVER_V04.as_hex,
 			'sender': SENDER.as_hex,
 			'origin': SENDER.as_hex,
 			'signer': SENDER.as_hex,
@@ -139,7 +139,7 @@ class ObservabilityStep(cross_major.CrossMajorStep):
 		for result in (leader, validator, sync):
 			assert result.result_kind == host_fns.ResultCode.RETURN, result
 			assert result.result_data == expected, (result.result_data, expected)
-		assert routes == [ADDR_OBSERVER_V03] * 3, routes
+		assert routes == [ADDR_OBSERVER_V04] * 3, routes
 		self.notes.append(('nested context', expected))
 
 	async def _assert_permissions(self):
@@ -147,8 +147,8 @@ class ObservabilityStep(cross_major.CrossMajorStep):
 			name='permissions',
 			line=2,
 			address=ADDR_CALLER_V02,
-			calldata=encode_call('permissions', ADDR_OBSERVER_V03, ADDR_HELPER_V03),
-			resolve_hook=self._route_v03,
+			calldata=encode_call('permissions', ADDR_OBSERVER_V04, ADDR_HELPER_V04),
+			resolve_hook=self._route_v04,
 			permissions='wscnu',
 		)
 		for result in (leader, validator, sync):
@@ -164,11 +164,11 @@ class ObservabilityStep(cross_major.CrossMajorStep):
 	async def _assert_debug_alias(self):
 		top_level = await self._execute(
 			name='debug-alias-top-level',
-			line=3,
-			address=ADDR_OBSERVER_V03,
+			line=4,
+			address=ADDR_OBSERVER_V04,
 			calldata=encode_call('debug_alias'),
 			code=None,
-			resolve_hook=self._route_v03,
+			resolve_hook=self._route_v04,
 			apply_changes=False,
 		)
 		# Unsafe mode resolves the alias and gets as far as running it, so the
@@ -185,8 +185,8 @@ class ObservabilityStep(cross_major.CrossMajorStep):
 			name='debug-alias-nested',
 			line=2,
 			address=ADDR_CALLER_V02,
-			calldata=encode_call('debug_alias', ADDR_OBSERVER_V03),
-			resolve_hook=self._route_v03,
+			calldata=encode_call('debug_alias', ADDR_OBSERVER_V04),
+			resolve_hook=self._route_v04,
 		)
 		for result in (leader, validator, sync):
 			assert result.result_kind == host_fns.ResultCode.VM_ERROR, result
@@ -206,25 +206,25 @@ class ObservabilityStep(cross_major.CrossMajorStep):
 			name=f'storage-{permissions}',
 			line=2,
 			address=ADDR_CALLER_V02,
-			calldata=encode_call('read', ADDR_OBSERVER_V03),
-			resolve_hook=self._route_v03,
+			calldata=encode_call('read', ADDR_OBSERVER_V04),
+			resolve_hook=self._route_v04,
 			permissions=permissions,
 			read_log=reads,
 		)
 		for result in (leader, validator, sync):
 			assert result.result_kind == host_fns.ResultCode.RETURN, result
 			assert result.result_data == 777, result
-		assert any(account == ADDR_OBSERVER_V03 for account, _mode in reads), reads
+		assert any(account == ADDR_OBSERVER_V04 for account, _mode in reads), reads
 		self.notes.append(('read-only nested storage', permissions))
 
 	async def _assert_self_recursion(self, budget: int):
 		expected_error = str(public_abi.VmError.out_of().subvm_recursion())
 		leader, validator, sync = await self._lvs_agreeing(
 			name=f'self-recursion-{budget}',
-			line=3,
-			address=ADDR_SELF_V03,
+			line=4,
+			address=ADDR_SELF_V04,
 			calldata=encode_call('observe_recursion', 4),
-			resolve_hook=self._route_v03,
+			resolve_hook=self._route_v04,
 			debug_initial_recursion=budget,
 		)
 		for result in (leader, validator, sync):
@@ -255,8 +255,8 @@ class ObservabilityStep(cross_major.CrossMajorStep):
 		# than served, and every node refuses it at the same place.
 		leader, validator, sync = await self._lvs_agreeing(
 			name=f'deep-{depth}',
-			line=3,
-			address=ADDR_CHAIN_V03,
+			line=4,
+			address=ADDR_CHAIN_V04,
 			calldata=encode_call('hop', depth, ADDR_CHAIN_V02),
 			resolve_hook=self._route_chain,
 		)
@@ -266,7 +266,7 @@ class ObservabilityStep(cross_major.CrossMajorStep):
 				assert result.result_data == 'out_of subvm_recursion', (depth, result)
 			outcome: int | str = 'out_of subvm_recursion'
 		else:
-			expected = sum(3 if index % 2 == 0 else 2 for index in range(depth + 1))
+			expected = sum(4 if index % 2 == 0 else 2 for index in range(depth + 1))
 			for result in (leader, validator, sync):
 				assert result.result_kind == host_fns.ResultCode.RETURN, result
 				assert result.result_data == expected, (depth, result, expected)
@@ -282,7 +282,7 @@ class ObservabilityStep(cross_major.CrossMajorStep):
 			address=ADDR_CALLER_V02,
 			calldata=encode_call('answer', target),
 			resolve_hook=lambda address, state, major: (
-				self._route(3) if address == target else self._route_v03(address, state, major)
+				self._route(4) if address == target else self._route_v04(address, state, major)
 			),
 		)
 		for result in (leader, validator, sync):
@@ -304,18 +304,18 @@ class ObservabilityStep(cross_major.CrossMajorStep):
 		await self._assert_error('non-contract', SENDER)
 
 	async def _assert_trap_error(self):
-		await self._assert_error('trap', ADDR_TRAP_V03)
+		await self._assert_error('trap', ADDR_TRAP_V04)
 
 	async def _assert_user_error(self):
-		await self._assert_error('user-error', ADDR_USER_ERROR_V03)
+		await self._assert_error('user-error', ADDR_USER_ERROR_V04)
 
 	async def _assert_fuel(self, fuel: int):
 		leader, validator, sync = await self._lvs_agreeing(
 			name=f'fuel-{fuel}',
 			line=2,
 			address=ADDR_CALLER_V02,
-			calldata=encode_call('read', ADDR_OBSERVER_V03),
-			resolve_hook=self._route_v03,
+			calldata=encode_call('read', ADDR_OBSERVER_V04),
+			resolve_hook=self._route_v04,
 			host_fuel=fuel,
 		)
 		for result in (leader, validator, sync):
@@ -336,20 +336,20 @@ def collect(
 	manager_service: genvm_tool.tests.stage.collection.Service,
 ) -> None:
 	cases = [
-		('validator-mode', '_assert_validator_mode', ('chain-v03', 'chain-v02'), ()),
-		('message-context', '_assert_context', ('caller-v02', 'observer-v03'), ()),
+		('validator-mode', '_assert_validator_mode', ('chain-v04', 'chain-v02'), ()),
+		('message-context', '_assert_context', ('caller-v02', 'observer-v04'), ()),
 		(
 			'permissions',
 			'_assert_permissions',
-			('caller-v02', 'observer-v03', 'helper-v03'),
+			('caller-v02', 'observer-v04', 'helper-v04'),
 			(),
 		),
-		('debug-alias', '_assert_debug_alias', ('caller-v02', 'observer-v03'), ()),
+		('debug-alias', '_assert_debug_alias', ('caller-v02', 'observer-v04'), ()),
 		*[
 			(
 				f'read-only-storage-{permissions}',
 				'_assert_read_only_storage',
-				('caller-v02', 'observer-v03'),
+				('caller-v02', 'observer-v04'),
 				(permissions,),
 			)
 			for permissions in ('c', 'wscn')
@@ -358,7 +358,7 @@ def collect(
 			(
 				f'self-recursion-{budget}',
 				'_assert_self_recursion',
-				('self-v03',),
+				('self-v04',),
 				(budget,),
 			)
 			for budget in (0, 1, 2, 4, 5, 6)
@@ -367,25 +367,25 @@ def collect(
 			(
 				f'deep-nesting-{depth}',
 				'_assert_deep_nesting',
-				('chain-v03', 'chain-v02'),
+				('chain-v04', 'chain-v02'),
 				(depth,),
 			)
 			for depth in (1, 4, 8)
 		],
 		('error-undeployed', '_assert_undeployed_error', ('caller-v02',), ()),
 		('error-non-contract', '_assert_non_contract_error', ('caller-v02',), ()),
-		('error-trap', '_assert_trap_error', ('caller-v02', 'trap-v03'), ()),
+		('error-trap', '_assert_trap_error', ('caller-v02', 'trap-v04'), ()),
 		(
 			'error-user',
 			'_assert_user_error',
-			('caller-v02', 'user-error-v03'),
+			('caller-v02', 'user-error-v04'),
 			(),
 		),
 		*[
 			(
 				f'fuel-{fuel}',
 				'_assert_fuel',
-				('caller-v02', 'observer-v03'),
+				('caller-v02', 'observer-v04'),
 				(fuel,),
 			)
 			for fuel in (0, 1, 1000, 2**32)

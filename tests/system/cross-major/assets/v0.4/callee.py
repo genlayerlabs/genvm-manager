@@ -1,4 +1,4 @@
-# { "Depends": "py-genlayer:@RUNNER_LATEST_v0.3_py-genlayer@" }
+# { "Depends": "py-genlayer:@RUNNER_LATEST_v0.4_py-genlayer@" }
 import genlayer as gl
 
 
@@ -8,4 +8,4 @@ class Contract(gl.contract.Contract):
 
 	@gl.public.view
 	def answer(self) -> int:
-		raise RuntimeError('callee trap')
+		return 404

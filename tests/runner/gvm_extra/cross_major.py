@@ -154,7 +154,7 @@ class CrossMajorStep(genvm_tool.tests.exec.step.Python):
 		build_info = json.loads((root / 'build' / 'info.json').read_text())
 		self.versions = {
 			2: build_info['executor_versions']['v0.2'],
-			3: build_info['executor_versions']['v0.3'],
+			4: build_info['executor_versions']['v0.4'],
 		}
 		self.work_dir = self.case.shared.case_dir_for(self.case.description.name)
 		self.storage_path = self.work_dir / 'storage.pickle'

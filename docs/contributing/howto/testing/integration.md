@@ -19,11 +19,11 @@ version: every released line is semver major `0`, so a major cannot pick
 between them and resolves to the newest one. Omit the whole key and every call
 stays in-process, which is what all other cases do. A routed callee must pin
 its runner by hash: the nested executor runs with debug mode disabled, where
-`:test` does not resolve. See `misc/routed_call` on v0.3.x
+`:test` does not resolve. See `misc/routed_call` on v0.4.x
 
 A multi-line system case may also set `reroute_to` on an individual step, for
 example while deploying a fixture with the executor line that owns its public
-ABI. Use `${executorV02}` or `${executorV03}` rather than pinning a release
+ABI. Use `${executorV02}` or `${executorV04}` rather than pinning a release
 version; the collector unfolds these from `build/info.json`
 
 Set `expected_executor_route_requests` to assert the exact hook calls. Each
@@ -50,7 +50,7 @@ matching remains exact
 
 ## Running a Subset
 
-1. One line: `--filter-name 'executors/v0.3.x/'`, an unanchored regex over the
+1. One line: `--filter-name 'executors/v0.4.x/'`, an unanchored regex over the
    repo-relative test name
 2. Offline: `--filter-tag 'integration & stable'`, or the `release.txt` preset,
    which also drops `bench`
@@ -84,7 +84,7 @@ exposed. A top-level `debug_mode` in the jsonnet lowers that to `safe`,
 because `reroute_to` — what points a case at its own line's executor — is
 honored only from `safe` up. Below `unsafe` a contract must name its runner by
 hash instead of `:test`. Write `@RUNNER_LATEST_<line>_<runner>@` for that hash,
-for example `py-genlayer:@RUNNER_LATEST_v0.3_py-genlayer@`: the harness replaces
+for example `py-genlayer:@RUNNER_LATEST_v0.4_py-genlayer@`: the harness replaces
 it with the runner's `latest` in `build/out/executor/<version>/data/all.json` before the
 code reaches an executor, so a runner change needs no test edit. A literal uid
 still works and goes stale

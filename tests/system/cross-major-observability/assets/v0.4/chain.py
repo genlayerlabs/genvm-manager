@@ -1,4 +1,4 @@
-# { "Depends": "py-genlayer:@RUNNER_LATEST_v0.3_py-genlayer@" }
+# { "Depends": "py-genlayer:@RUNNER_LATEST_v0.4_py-genlayer@" }
 import genlayer as gl
 from genlayer.types import Address
 
@@ -10,7 +10,7 @@ class Contract(gl.contract.Contract):
 	@gl.public.view
 	def hop(self, depth: int, other: Address) -> int:
 		if depth <= 0:
-			return 3
-		return 3 + gl.contract.get_at(other).view().hop(
+			return 4
+		return 4 + gl.contract.get_at(other).view().hop(
 			depth - 1, gl.message.contract_address
 		)

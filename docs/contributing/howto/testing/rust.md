@@ -20,7 +20,7 @@ comment anywhere in the file:
 // genvm-tool-test-tags: feature-web-request-body, needs-web
 ```
 
-They add to `rust` plus `unit`, `example`, or `fuzz` and `needs-fuzz`, depending
+They add to `rust` plus `unit`, `example`, or `needs-fuzz`, depending
 on the case kind
 
 Library and binary cases declare tags in the crate's `.ya-test-config.json`:
@@ -38,7 +38,7 @@ vocabulary is in `tests/tags.json`; unknown tags fail collection
 genvm-tool test run --filter-tag rust            # --coverage for coverage
 ```
 
-The `rust.txt` preset is `(rust | integration) & !bench & !fuzz`
+The `rust.txt` preset is `(rust | integration) & !bench & !needs-fuzz`
 
 If a test fails to load a shared library under the `#full` shell, use the
 dedicated one:
