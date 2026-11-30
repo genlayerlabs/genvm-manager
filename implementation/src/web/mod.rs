@@ -48,8 +48,6 @@ pub async fn create_web_module(
     impl std::future::Future<Output = Result<()>>,
     sync::DArc<config::Config>,
 )> {
-    let _webdriver_host = config.webdriver_host.clone();
-
     let config = sync::DArc::new(config);
 
     let moved_config = config.clone();

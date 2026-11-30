@@ -238,11 +238,18 @@
         "type": "object",
         "properties": {
           "webdriver_host": {
-            "type": "string",
-            "format": "uri",
-            "description": "uri of webdriver to connect to",
+            "oneOf": [
+              { "type": "string", "format": "uri" },
+              {
+                "type": "array",
+                "items": { "type": "string", "format": "uri" },
+                "minItems": 1
+              }
+            ],
+            "description": "uri of webdriver to connect to, or a list of them; a render that fails on the sidecar is retried once on the next one",
             "examples": [
-              "http://127.0.0.1:4444"
+              "http://127.0.0.1:4444",
+              ["http://webdriver-1:4444", "http://webdriver-2:4444"]
             ]
           },
           "extra_tld": {

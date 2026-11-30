@@ -34,7 +34,10 @@ HTTP, HTTPS, redirects and WebSockets, provide a Chromium executable and
 GVM_WEBDRIVER_CHROME_EXECUTABLE=/usr/bin/chromium npm test -- src/egress-browser.test.ts
 ```
 
-Without that variable, the Chromium test is reported as skipped
+The same variable enables the stderr flood test in `src/browser/stdio.test.ts`,
+which checks Chromium keeps answering CDP while its log output is drained
+
+Without that variable, the Chromium tests are reported as skipped
 
 ## Extra Tags
 
