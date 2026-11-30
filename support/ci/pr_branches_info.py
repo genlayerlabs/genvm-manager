@@ -3,7 +3,7 @@
 Collect per-repo branch movement for a manager PR.
 
 A manager PR (e.g. on the v0.6 line) bundles work across several repos: the
-manager itself and every active executor line it ships (v0.2, v0.3, ...), each
+manager itself and every active executor line it ships (v0.2, v0.4, ...), each
 an `executors/v<X>.x` submodule. This module reports, for each of those repos,
 how the PR head moved relative to the base branch:
 

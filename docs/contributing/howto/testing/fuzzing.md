@@ -5,7 +5,7 @@ next to a tracked `Cargo.toml`; a Python target is any `fuzz/src/*.py` in a
 collected Python project:
 
 ```bash
-genvm-tool test run --filter-tag "$(cat tests/presets/rust-fuzz.txt)"     # rust & fuzz
+genvm-tool test run --filter-tag "$(cat tests/presets/rust-fuzz.txt)"     # rust & needs-fuzz
 genvm-tool test run --filter-tag "$(cat tests/presets/python-fuzz.txt)"   # python & needs-fuzz
 ```
 
@@ -19,9 +19,9 @@ thousands of entries stays a tree of small directories. Reading takes an entry
 wherever it sits, so entries an older run left directly in the corpus dir are
 still used; a corpus update rewrites the whole dir and shards them
 
-`needs-fuzz` is the tag to select on: it means the case drives AFL and wants the
-host prepared as below, whereas the plain `fuzz` tag some integration cases carry
-only says the case is randomized. The CI cell that runs the AFL cases is `other`
+Every AFL case is tagged `needs-fuzz`: it drives AFL and wants the host prepared
+as below. CI runs Rust targets in the `rust-executors` and `rust-manager` cells
+and Python targets in `other`
 
 Python targets are collected on x86_64 Linux only — the pinned python-afl and
 AFL++ are packaged for that platform alone

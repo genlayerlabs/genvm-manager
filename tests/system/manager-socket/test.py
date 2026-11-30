@@ -22,7 +22,7 @@ from origin.keccak import Keccak256
 from origin.manager_api import CURRENT_MAJOR, Errors, Methods
 
 HELLO_WORLD = Path(
-	'executors/v0.3.x/tests/integration/hello-world/hello_world/hello_world_trivial.py'
+	'executors/v0.4.x/tests/integration/hello-world/hello_world/hello_world_trivial.py'
 )
 BUSY_CONTRACT = Path('tests/system/permits/busy_contract.py')
 

@@ -172,7 +172,7 @@ Consequences when adding tests:
   That file controls per-crate `cargo_test_flags`, `keep_env`, and a `skip` map
   (skip `examples`/specific cases) — add a new crate's config there if introducing
   a new root.
-- The `rust` preset is `(rust | integration) & !bench & !fuzz`
+- The `rust` preset is `(rust | integration) & !bench & !needs-fuzz`
   (`tests/presets/rust.txt`).
 
 ## Prefer fuzzing when it fits
@@ -185,8 +185,8 @@ explores the space. Don't settle for an under-tested `#[test]` when the property
 is fuzz-shaped — reach for fuzz, or do both (fuzz for coverage, a couple of
 `#[test]`s pinning known edge cases / regressions).
 
-Fuzz targets live under a crate's `fuzz/` (afl, behind the `arbitrary` feature,
-tagged `fuzz`, built with `cargo_afl_build_flags`; see `cargo_fuzz` in
-`tests/plugins/genvm_tool_plugins/cargo.py`). They are a distinct case type —
+Fuzz targets live under a crate's `fuzz/` (afl, behind the `fuzzing` feature,
+tagged `needs-fuzz`, built with `cargo_afl_build_flags`; see `cargo_fuzz` in
+`tests/runner/genvm_tool_plugins/cargo.py`). They are a distinct case type —
 don't mix a fuzz harness into `tests/` or `mod tests`, and they're excluded from
-the `rust` preset (`!fuzz`).
+the `rust` preset (`!needs-fuzz`).

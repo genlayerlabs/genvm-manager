@@ -12,7 +12,7 @@
 # v0.2 ABI (string-only user errors, empty-string method key, non-int floats
 # encoded as strings, gl_call user-error -> rollback). Its runners are built
 # against that old ABI and must NOT roll up into newer executors, which speak the
-# new ABI — otherwise v0.3 would silently accept and run v0.2.16 runners. So v0.2
+# new ABI — otherwise newer lines would silently accept and run v0.2.16 runners. So v0.2
 # runners serve ONLY v0.2 executors; every newer line still rolls forward as
 # usual.
 runnerVersion: executorVersion:

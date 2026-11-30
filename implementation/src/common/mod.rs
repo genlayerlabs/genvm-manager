@@ -249,7 +249,7 @@ where
 /// not interchangeable:
 ///
 /// 1. `FatalError` is turned into a bare `anyhow` by the executor
-///    (`executors/v0.3.x/executor/src/modules.rs`, the `Result::FatalError`
+///    (`executors/v0.4.x/executor/src/modules.rs`, the `Result::FatalError`
 ///    arm), which lands as `ErrorKind::Internal` in `rt/errors.rs` and finally
 ///    as `ResultCode::InternalError` in `host/mod.rs`. It has no `RunOk`
 ///    representation, so the whole contract run is aborted and the contract
