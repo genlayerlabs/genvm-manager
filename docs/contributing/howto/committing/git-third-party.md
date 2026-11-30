@@ -1,6 +1,6 @@
 # Vendored Trees (git-third-party)
 
-Vendored sources such as `executors/v0.3.x/executor/third-party/wasmtime` are
+Vendored sources such as `executors/v0.4.x/executor/third-party/wasmtime` are
 git-ignored and materialized on demand. Why patches rather than a fork:
 [vendored-trees.md](../../explanation/vendored-trees.md). What is tracked, per
 line, is `.git-third-party/`:

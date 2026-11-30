@@ -8,7 +8,7 @@ See docs/contributing/howto/testing/README.md.
 Invoke the tool as:
 
 ```
-nix run '.?submodules=1#genvm-tool' -- test run --filter-tag '!fuzz' ...
+nix run '.?submodules=1#genvm-tool' -- test run --filter-tag '!needs-fuzz' ...
 ```
 
 A bare `genvm-tool` from `PATH` is a nix store copy pinned at dev-shell build

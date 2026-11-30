@@ -1,4 +1,4 @@
-# { "Depends": "py-genlayer:@RUNNER_LATEST_v0.3_py-genlayer@" }
+# { "Depends": "py-genlayer:@RUNNER_LATEST_v0.4_py-genlayer@" }
 import genlayer as gl
 import _genlayer_wasi as wasi
 from genlayer.types import Address, u32
@@ -42,7 +42,7 @@ class Contract(gl.contract.Contract):
 		nondet = attempt(lambda: gl.vm.run_nondet(lambda: 1, lambda _result: True))
 
 		registered = gl.vm.register_runner(
-			b'# { "Depends": "py-genlayer:@RUNNER_LATEST_v0.3_py-genlayer@" }\n'
+			b'# { "Depends": "py-genlayer:@RUNNER_LATEST_v0.4_py-genlayer@" }\n'
 			b'print("registered")\n'
 		)
 		called = gl.contract.get_at(helper).view().answer()

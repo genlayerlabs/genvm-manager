@@ -119,7 +119,7 @@ def py_fuzz(
 	project_root_dir: Path,
 	name: str,
 ):
-	desc = desc.with_tags(['python', 'fuzz', 'needs-fuzz'])._replace(
+	desc = desc.with_tags(['python', 'needs-fuzz'])._replace(
 		**afl.pool_usage(ctx),
 	)
 	inputs_dir = project_root_dir.joinpath('fuzz', 'inputs', name)

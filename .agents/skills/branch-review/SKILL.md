@@ -18,13 +18,13 @@ after it (both in a single message). All three are read-only.
 ## Baseline
 
 All three diff against the active **dev** branch, not `main` (default
-`v0.3-dev`; confirm with `git branch -a | grep dev`). Pass the base in the prompt
+`v0.6-dev`; confirm with `git branch -a | grep dev`). Pass the base in the prompt
 if the user named one. Do NOT treat the dev-mode / `hashes=test` build state as a
 finding — it is intentional.
 
 ## Procedure
 
-1. Confirm the base branch (default `v0.3-dev`).
+1. Confirm the base branch (default `v0.6-dev`).
 2. Spawn `reviewer-spec`, told the base branch and any extra scope the user gave.
    After it finishes, if it found issues discuss with the user before proceeding.
 3. In one message, spawn `reviewer-security` and `reviewer-implementation`, each
