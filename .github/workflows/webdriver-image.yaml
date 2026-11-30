@@ -17,6 +17,8 @@ jobs:
     name: Build and push webdriver image
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # Holds DOCKER_PASSWORD; only line branches, main and webdriver-v* tags deploy, after approval
+    environment: dockerhub-webdriver
 
     permissions:
       contents: read
