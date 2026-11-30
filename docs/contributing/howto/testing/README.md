@@ -19,8 +19,8 @@ build ([build.md](../building/build.md)). Per-kind: [rust.md](rust.md) ·
 subcommand
 
 Presets in `tests/presets/`: `release.txt` is `integration & stable & !bench`,
-`rust.txt` is `(rust | integration) & !bench & !fuzz`, `rust-fuzz.txt` is
-`rust & fuzz`, `python.txt` is `python & !needs-fuzz`, `python-fuzz.txt` is
+`rust.txt` is `(rust | integration) & !bench & !needs-fuzz`, `rust-fuzz.txt` is
+`rust & needs-fuzz`, `python.txt` is `python & !needs-fuzz`, `python-fuzz.txt` is
 `python & needs-fuzz`. `genvm-tool test show tags` lists every
 tag, the integration ones are in [integration.md](integration.md)
 

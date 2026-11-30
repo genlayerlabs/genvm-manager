@@ -69,8 +69,7 @@ stable_hash: false,                  // compare against the leader's runtime has
 ```
 
 and on the top-level object `tags: ['stable']`, which tells the harness the case
-needs neither LLM keys nor a webdriver. The `fuzz` tag some in-tree cases also
-carry is a human label with no effect on how the case runs.
+needs neither LLM keys nor a webdriver.
 
 Two things about contract sources:
 
