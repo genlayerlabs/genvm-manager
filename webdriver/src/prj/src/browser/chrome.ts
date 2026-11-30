@@ -11,6 +11,7 @@ import {
 } from '../duration.js';
 import type * as browser from './index.js';
 import { BrowserHolder, RotatingManager } from './manager.js';
+import { drainOutput } from './stdio.js';
 import {
 	createEgressProfile,
 	egressProxyArgs,
@@ -103,8 +104,13 @@ async function newBrowser(): Promise<BrowserHolder> {
 		throw error;
 	}
 
+	const child = realBrowser.process();
+	if (child) {
+		drainOutput(child);
+	}
+
 	logger.log('info', 'created new raw browser', {
-		pid: realBrowser.process()?.pid,
+		pid: child?.pid,
 	});
 
 	realBrowser.on('disconnected', () => {

@@ -273,15 +273,14 @@ fn map_send_error(url: &str, err: reqwest::Error) -> anyhow::Error {
     } else {
         (vec![common::ErrorKind::SENDING_REQUEST.into()], true)
     };
-    ModuleError {
-        causes,
-        fatal,
-        ctx: BTreeMap::from([
-            ("url".to_owned(), GenericValue::Str(url.to_owned())),
-            ("rust_error".to_owned(), GenericValue::Str(err.to_string())),
-        ]),
+    let mut ctx = BTreeMap::from([
+        ("url".to_owned(), GenericValue::Str(url.to_owned())),
+        ("rust_error".to_owned(), GenericValue::Str(err.to_string())),
+    ]);
+    if err.is_timeout() {
+        ctx.insert("timed_out".to_owned(), GenericValue::Bool(true));
     }
-    .into()
+    ModuleError { causes, fatal, ctx }.into()
 }
 
 async fn read_response_body_limited(
