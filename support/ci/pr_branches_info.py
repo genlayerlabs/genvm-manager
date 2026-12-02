@@ -38,6 +38,7 @@ Use `from_ctx(gh_common.Ctx.from_args(args))` from a tool.
 
 import dataclasses
 import json
+from typing import Any, Literal, overload
 
 import gh_common
 from gh_common import (  # re-exported: callers use pr_branches_info.gh / *_DEFAULT
@@ -115,7 +116,15 @@ class RepoInfo:
 		}
 
 
-def _api(*args: str, token: str | None = None, allow_missing: bool = False):
+@overload
+def _api(
+	*args: str, token: str | None = None, allow_missing: Literal[False] = False
+) -> Any: ...
+@overload
+def _api(*args: str, token: str | None = None, allow_missing: bool) -> Any | None: ...
+def _api(
+	*args: str, token: str | None = None, allow_missing: bool = False
+) -> Any | None:
 	"""
 	`gh api` returning parsed JSON, or None on a 404 when allow_missing.
 	"""
@@ -214,9 +223,9 @@ def manager_info(
 	base_ref = pr['base']['ref']
 	head_ref = pr['head']['ref']
 	head_sha = pr['head']['sha']
-	base_sha, ahead_by, behind_by = compare(
-		manager_repo, base_ref, head_sha, manager_token
-	)
+	compared = compare(manager_repo, base_ref, head_sha, manager_token)
+	assert compared is not None  # allow_missing=False raises instead
+	base_sha, ahead_by, behind_by = compared
 	return RepoInfo(
 		path=MANAGER_PATH,
 		repo=manager_repo,
@@ -309,6 +318,7 @@ def collect(
 	"""
 	manager = manager_info(pr_number, manager_repo, manager_token)
 	assert manager.base_sha is not None  # manager base branch always exists
+	assert manager.head_sha is not None
 	infos: dict[str, RepoInfo] = {manager.path: manager}
 	for version in configured_active_versions():
 		info = executor_info(

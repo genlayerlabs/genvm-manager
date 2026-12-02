@@ -78,6 +78,7 @@ def _make_services(reader: Reader) -> list[Service]:
 
 	for index in range(reader.byte() % (MAX_SERVICES + 1)):
 		semaphore_mask = reader.mask(semaphore_count)
+		depends_on: list[Service] = []
 		service = Service(
 			name=f'service-{index}',
 			manager=_Service(),
@@ -87,7 +88,7 @@ def _make_services(reader: Reader) -> list[Service]:
 				if semaphore_mask & (1 << bit)
 			),
 			order=index,
-			depends_on=[],
+			depends_on=depends_on,
 		)
 		# A service whose closure holds two owners of one semaphore could never be
 		# up, since starting the second one stops the first
@@ -98,7 +99,7 @@ def _make_services(reader: Reader) -> list[Service]:
 				continue
 			candidate = closure | _service_closure(dependency)
 			if _conflict_free(candidate):
-				service.depends_on.append(dependency)
+				depends_on.append(dependency)
 				closure = candidate
 		services.append(service)
 
@@ -334,7 +335,7 @@ def fuzz(data: bytes) -> None:
 
 
 def main() -> None:
-	import afl
+	import afl  # pyright: ignore[reportMissingImports]  # python-afl is only in the fuzz env
 
 	stream = sys.stdin.buffer
 	while afl.loop(1000):

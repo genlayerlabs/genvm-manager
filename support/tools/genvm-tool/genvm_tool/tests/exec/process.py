@@ -1,8 +1,15 @@
 import asyncio
+import typing
+
+
+class Stoppable(typing.Protocol):
+	def terminate(self) -> None: ...
+	def kill(self) -> None: ...
+	async def wait(self) -> object: ...
 
 
 async def stop(
-	process: asyncio.subprocess.Process,
+	process: Stoppable,
 	*,
 	terminate_timeout: float = 5.0,
 	kill_timeout: float = 5.0,

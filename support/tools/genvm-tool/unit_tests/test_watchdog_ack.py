@@ -3,7 +3,7 @@
 import contextlib
 import os
 import time
-import types
+from unittest.mock import Mock
 
 import pytest
 from genvm_tool.tests.util import watchdog
@@ -23,7 +23,7 @@ def pipe():
 
 
 def _dog(reader, *, timeout: float = 5.0) -> watchdog.Watchdog:
-	dog = watchdog.Watchdog(types.SimpleNamespace(stdout=reader))
+	dog = watchdog.Watchdog(Mock(spec_set=['stdout'], stdout=reader))
 	dog.ACK_TIMEOUT = timeout
 	return dog
 

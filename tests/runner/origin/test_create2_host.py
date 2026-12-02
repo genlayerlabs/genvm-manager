@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import socket
+import typing
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -35,7 +36,9 @@ def predict_calldata(salt_nonce=7, sender=SENDER):
 	return SELECTOR + salt_nonce.to_bytes(32, 'big') + bytes(12) + sender.as_bytes
 
 
-async def external_call(host, address, calldata, *, create2=CREATE2):
+async def external_call(
+	host, address, calldata, *, create2: base_host.Create2 | None = CREATE2
+):
 	server, client = socket.socketpair()
 	server.setblocking(False)
 	client.setblocking(False)
@@ -197,6 +200,9 @@ def test_run_normalizes_create2_without_mutating_handler(monkeypatch, deployer):
 		'deployer': Address(create2['deployer']),
 		'code_hash': bytes(create2['code_hash']),
 	}
+	request_extra: dict[str, typing.Any] = (
+		{'create2': create2} if deployer is not None else {}
+	)
 	client = Mock(run=AsyncMock(side_effect=RuntimeError('stop before execution')))
 	host_loop = AsyncMock()
 	monkeypatch.setattr(base_host, 'host_loop', host_loop)
@@ -207,12 +213,18 @@ def test_run_normalizes_create2_without_mutating_handler(monkeypatch, deployer):
 				manager_client=client,
 				ctx=Mock(),
 				is_sync=False,
-				message={},
+				message={
+					'contract_address': SENDER,
+					'sender_address': SENDER,
+					'origin_address': SENDER,
+					'signer_address': SENDER,
+					'chain_id': 0,
+				},
 				code=b'',
 				host='unused',
 				bucket_totals={},
 				calldata=b'',
-				request_extra={'create2': create2} if deployer is not None else {},
+				request_extra=request_extra,
 			)
 		)
 	request_pair = client.run.call_args.args[0]['create2']
@@ -278,7 +290,7 @@ def test_nested_connections_inherit_their_run_create2_pair():
 	async def exercise(create2):
 		host = Host()
 		host.predict_ghost_address_hook = AsyncMock(return_value=SENDER)
-		nested = None
+		nested: asyncio.Task | None = None
 		server, client = socket.socketpair()
 		server.setblocking(False)
 		client.close()
@@ -294,6 +306,7 @@ def test_nested_connections_inherit_their_run_create2_pair():
 		host.loop_enter = enter
 		try:
 			await base_host.host_loop(host, asyncio.Event(), ctx=Mock(), create2=create2)
+			assert nested is not None
 			assert await nested == (bytes([host_fns.Errors.OK]), bytes(12) + SENDER.as_bytes)
 			host.predict_ghost_address_hook.assert_awaited_once_with(create2, 7, SENDER)
 			assert host.calls == []

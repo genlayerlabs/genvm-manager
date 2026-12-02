@@ -7,7 +7,7 @@ import pr_branches_info
 from pr_branches_info import RepoInfo
 
 
-def force_push_head(repo: str, branch: str, sha: str, token: str) -> str:
+def force_push_head(repo: str, branch: str, sha: str, token: str | None) -> str:
 	"""
 	Point `refs/heads/<branch>` in `repo` at `sha`, creating or force-moving it.
 
@@ -58,7 +58,7 @@ def open_pr(
 	title: str,
 	manager_repo: str,
 	manager_pr: str,
-	token: str,
+	token: str | None,
 ) -> str:
 	"""
 	Open the executor mirror PR `head -> base`, or reuse one that races in.
@@ -147,9 +147,11 @@ class PrBranches(ci_lib.Tool):
 				continue  # the manager itself; only executor lines are mirrored
 			if not self._provisionable(info):
 				continue
+			head_sha = info.head_sha
+			assert head_sha is not None
 
-			state = force_push_head(info.repo, info.head_ref, info.head_sha, executor_token)
-			print(f'{info.line}: {state} {info.head_ref} -> {info.head_sha[:12]}')
+			state = force_push_head(info.repo, info.head_ref, head_sha, executor_token)
+			print(f'{info.line}: {state} {info.head_ref} -> {head_sha[:12]}')
 
 			# If a PR already exists, only the force-push above is needed; reuse it.
 			url = info.pr_url or open_pr(

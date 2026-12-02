@@ -245,7 +245,8 @@ class ManagerService(genvm_tool.tests.exec.service.Service):
 			start_new_session=True,
 		)
 
-		if use_pipe:
+		if log_file is not None:
+			assert process.stdout is not None and process.stderr is not None
 			logger = local_ctx.shared.logger
 			log_tasks = [
 				asyncio.create_task(

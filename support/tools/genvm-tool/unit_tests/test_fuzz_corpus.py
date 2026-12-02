@@ -3,7 +3,7 @@
 import types
 
 import pytest
-from genvm_tool import cmd_fuzz_corpus
+from genvm_tool import cmd_fuzz_corpus, common, formatter
 from genvm_tool.misc import fuzz_input_name, fuzz_input_path
 
 
@@ -30,7 +30,8 @@ def root(tmp_path):
 
 
 def _plan(root, *blobs, max_size=1024):
-	ctx = types.SimpleNamespace(root=root)
+	silent = formatter.NoFormatter.INSTANCE
+	ctx = common.Context(root=root, logger=silent, printer=silent, python_command=[])
 	args = types.SimpleNamespace(max_size=max_size)
 	return cmd_fuzz_corpus._plan(ctx, args, iter(blobs))
 

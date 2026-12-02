@@ -55,6 +55,7 @@ def _emit_struct(node: TrieNode, root_name: str, buf: list[str]) -> None:
 
 
 def _emit_param(node: TrieNode, root_name: str, buf: list[str]) -> None:
+	assert node.param is not None
 	param_type, parts = node.param
 	fmt = ' '.join(parts)
 	buf.append(f'class _{root_name}{node.suffix}:\n')

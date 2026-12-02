@@ -12,6 +12,7 @@ import genvm_tool.tests.stage.collection
 import genvm_tool.tests.test
 import origin.calldata as gvm_calldata
 from genvm_tool_plugins import runners
+from genvm_tool_plugins.genvm import ManagerHandle
 from gvm_extra.mock_host import MockHost, MockStorage, ResolveCallContractExecutorHook
 from origin import base_host, host_fns, public_abi
 from origin.calldata import Address
@@ -84,6 +85,14 @@ def assert_hashes_agree(label: str, runs: list[tuple[str, typing.Any]]) -> None:
 		[f'{label}: execution hashes disagree']
 		+ [f'  {name}: {digest}' for name, digest in hashes]
 	)
+
+
+class _FormatterLogger(base_host.Logger):
+	def __init__(self, formatter: genvm_tool.tests.Formatter):
+		self._formatter = formatter
+
+	def log(self, level: str, msg: str, **kwargs) -> None:
+		self._formatter.log(genvm_tool.tests.Formatter.Level.from_str(level), msg, **kwargs)
 
 
 class TestContext(base_host.Context):
@@ -162,7 +171,7 @@ class CrossMajorStep(genvm_tool.tests.exec.step.Python):
 		await gvm_io.write_file_bytes(self.storage_path, pickle.dumps(MockStorage()))
 
 		manager = self.case.manager_service.handle
-		assert manager is not None
+		assert isinstance(manager, ManagerHandle)
 		self.manager = manager
 
 		self.phase = 'deploy fixtures'
@@ -184,7 +193,7 @@ class CrossMajorStep(genvm_tool.tests.exec.step.Python):
 		read_log: list[tuple[Address, public_abi.StorageView]] | None = None,
 		host_fuel: int | None = None,
 	) -> MockHost:
-		ctx = TestContext(self.case.shared.logger)
+		ctx = TestContext(_FormatterLogger(self.case.shared.logger))
 		host_path = (
 			Path('/tmp')
 			/ f'gvm-cross-major-{os.getpid()}'
@@ -203,19 +212,19 @@ class CrossMajorStep(genvm_tool.tests.exec.step.Python):
 		if read_log is not None:
 			original = host.storage_read
 
-			async def logged(mode, address, slot, offset, le, /):
+			async def logged(
+				mode: public_abi.StorageView, address: bytes, slot: bytes, offset: int, le: int
+			) -> bytes:
 				read_log.append((Address(address), mode))
 				return await original(mode, address, slot, offset, le)
 
-			host.storage_read = logged  # type: ignore[method-assign]
+			host.storage_read = logged
 		if host_fuel is not None:
 
 			async def get_remaining_time_fee_gen_wei() -> int:
 				return host_fuel
 
-			host.get_remaining_time_fee_gen_wei = (  # type: ignore[method-assign]
-				get_remaining_time_fee_gen_wei
-			)
+			host.get_remaining_time_fee_gen_wei = get_remaining_time_fee_gen_wei
 		return host
 
 	async def _execute(

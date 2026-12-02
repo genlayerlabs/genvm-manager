@@ -7,8 +7,9 @@ name: branch / forward version to main
 # parallel trains (e.g. v0.3-dev and v0.6-dev) don't fight over main.
 #
 # main is protected, so the default GITHUB_TOKEN cannot push to it. We
-# push over SSH with a write deploy key (GENVM_CI_PRIVATE_KEY), which must
-# be on main's ruleset bypass list. The push is plain (non-force), so it
+# push over SSH with a write deploy key (GENVM_CI_PRIVATE_KEY of the
+# manager-push environment), which must be on main's ruleset bypass list.
+# The push is plain (non-force), so it
 # only succeeds on a real fast-forward and is rejected if the branches
 # have diverged.
 
@@ -33,6 +34,7 @@ defaults:
 
 jobs:
   forward:
+    environment: manager-push
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
