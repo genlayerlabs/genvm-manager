@@ -17,3 +17,7 @@ def test_empty_mapping_renders_as_braces():
 
 def test_empty_list_renders_as_brackets():
 	assert _render(value=[]) == 'topic\n  value: []\n'
+
+
+def test_unsized_iterable_does_not_crash():
+	assert _render(value=iter(())).startswith('topic\n  value: <tuple_iterator object')
