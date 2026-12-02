@@ -615,6 +615,17 @@ class ManagerSocketStep(genvm_tool.tests.exec.step.Python):
 					finished = await _wait_event(client, 'finished')
 					assert finished['genvm_id'] == genvm_id
 					assert finished['artifact_sizes']['stdout'] > 0
+					metrics = finished['metrics']
+					assert metrics['nested_executors'] == []
+					executor = metrics['executor']
+					assert executor['version'].startswith('v0.4'), executor['version']
+					report = executor['report']
+					assert report['vms']['det/initial']['count'] == 1
+					assert report['vms']['det/initial']['cpu'] > 0
+					assert report['concurrency']['max_parallel'] >= 1
+					assert report['memory']['limiter'] > 0
+					assert report['memory']['wasm_memory'] > 0
+					assert report['process']['max_rss'] > 0
 					await client.send(
 						Methods.GET_ARTIFACT,
 						31,

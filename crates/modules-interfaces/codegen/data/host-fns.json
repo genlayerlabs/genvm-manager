@@ -12,7 +12,8 @@
       "notify_nondet_disagreement": 5,
       "consume_result": 6,
       "resolve_call_contract_executor": 7,
-      "run_nested": 8
+      "run_nested": 8,
+      "report_metrics": 9
     }
   },
   {

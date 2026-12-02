@@ -17,6 +17,7 @@ class Methods(IntEnum):
 	CONSUME_RESULT = 6
 	RESOLVE_CALL_CONTRACT_EXECUTOR = 7
 	RUN_NESTED = 8
+	REPORT_METRICS = 9
 
 
 class ResultCode(IntEnum):
