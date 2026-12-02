@@ -154,10 +154,10 @@ def _small_to_str(x) -> str:
 		return f"'{_to_safe_str(x)}'"
 	if isinstance(x, bytes):
 		return _to_safe_str(repr(x))
-	if isinstance(x, collections.abc.Iterable) and len(x) == 0:
-		return '[]'
 	if isinstance(x, collections.abc.Mapping) and len(x) == 0:
 		return '{}'
+	if isinstance(x, collections.abc.Iterable) and len(x) == 0:
+		return '[]'
 	return str(x)
 
 
