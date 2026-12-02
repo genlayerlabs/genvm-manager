@@ -21,7 +21,7 @@ not publish
 1. Land a PR on `v<X>-dev` that sets `version` to the final `v<X>.<Z>`
 2. Stop landing on `v<X>-dev`: the checks below are strict, so any push restarts them
 3. On the standing release-gate PR `v<X>-dev` → `v<X>`, comment `/genvm-run-tests`
-   and `/run-e2e`, and wait for `validate-end` and `E2E Tests`
+   and `/run-e2e`, and wait for `validate-end`, `full-tests-gate` and `E2E Tests`
 4. An admin comments `/genvm-fast-forward`; it refuses a head other than `v<X>-dev`
    ([pr.md](../pr.md#fast-forward)). The push projects the executor gitlinks onto
    each executor release branch

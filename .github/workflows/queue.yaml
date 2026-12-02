@@ -11,8 +11,9 @@ name: GenVM full
 #     or `/genvm-run-tests` dispatches a one-shot run. Neither authorizes the App
 #     to merge.
 #     Without a marker the plan is empty, so matrix-tests is skipped;
-#   - without a marker `validate-end` fails, so the CI check stays red
-#     until a full run has happened.
+#   - `validate-end` reports the cheap checks; the `full-tests` commit status,
+#     which support/ci/tools/full_tests_check.py keeps, reports the matrix:
+#     pending until a full run, then that run's result.
 #
 # Labels are passive: adding `run-full-tests` or any unrelated label never starts
 # or cancels CI. "Force run full tests" on the action panel and the
@@ -63,14 +64,18 @@ permissions:
   contents: read
   pull-requests: read
 
-# One in-flight full run per PR; a newer push cancels the stale run.
-# The PR number unifies push- and command-triggered runs. Cancelling a
-# superseded head's run is safe: the App only consumes CI that is green on the
-# exact head it merges, which is always the newest one. A command therefore
-# replaces an older run for the same PR rather than duplicating the full matrix.
+# One in-flight run per PR and trigger: a push supersedes the previous push, a
+# command the previous command. A command never cancels the push run, whose cheap
+# checks would otherwise stay red on the head; a push cancels the commands of
+# older heads itself (`full-tests-open`). Cancelling a superseded head's run is
+# safe: the App only consumes CI that is green on the exact head it merges.
 concurrency:
-  group: genvm-full-${{ github.event.pull_request.number || inputs.pr || github.run_id }}
+  group: genvm-full-${{ github.event.pull_request.number || inputs.pr || github.run_id }}-${{ github.event_name }}
   cancel-in-progress: true
+
+env:
+  FULL_TESTS: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'run-full-tests') }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 defaults:
   run:
@@ -201,6 +206,33 @@ jobs:
           EXECUTOR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./support/ci/run.sh tool pr-branches check
 
+  # A fork's token cannot write statuses or check runs, and a fork cannot run
+  # full tests
+  full-tests-open:
+    needs: validate-trigger
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write  # cancel the commands of older heads
+      checks: write
+      contents: read
+      statuses: write
+    outputs:
+      gate: ${{ steps.open.outputs.gate }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Open the full-tests status and gate
+        id: open
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+        run: ./support/ci/run.sh tool full-tests-check --sha "$HEAD_SHA" open --full "$FULL_TESTS"
+
   gate-check:
     needs: [validate-trigger, initial, check-executor-prs]
     runs-on: ubuntu-latest
@@ -219,8 +251,8 @@ jobs:
             echo "::error::initial checks failed"
             exit 1
           fi
-          # Executor precondition: fail on failure/cancelled. Skipped (fork PR or
-          # manual dispatch, where check-executor-prs does not run) is acceptable.
+          # Executor precondition: fail on failure/cancelled. Skipped (fork PR) is
+          # acceptable.
           case "${{ needs.check-executor-prs.result }}" in
             failure | cancelled)
               echo "::error::executor mirror PR precondition failed"
@@ -235,7 +267,7 @@ jobs:
         env:
           # Heavy cells run only with a marker; without one the plan is empty and
           # matrix-tests is skipped.
-          RUN_FULL_TESTS: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'run-full-tests') }}
+          RUN_FULL_TESTS: ${{ env.FULL_TESTS }}
         run: ./support/ci/run.sh pipeline plan-queue-matrix
 
   matrix-tests:
@@ -258,8 +290,8 @@ jobs:
 
   # Opt-in: exercises the release pipeline itself (plan -> build every artifact
   # -> test every platform) without publishing anything. Not part of
-  # validate-end's gate — it is skipped by default, and `skipped` there is a
-  # failure.
+  # full-tests, which counts a skipped job as a failure; only a command's report
+  # includes it.
   release-pipeline-test:
     needs: [initial, gate-check]
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.release_pipeline_test) || contains(github.event.pull_request.labels.*.name, 'test-release-pipeline') }}
@@ -267,40 +299,59 @@ jobs:
     secrets: inherit
 
 
+  # The cheap checks only; the matrix reports through the full-tests status
   validate-end:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     if: ${{ always() }}
-    needs:
-      - initial
-      - gate-check
-      - matrix-tests
-    env:
-      HAS_MARKER: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'run-full-tests') }}
+    needs: [gate-check]
     steps:
       - name: check
         run: |
-          # initial (pre-commit + 0-behind) must always pass.
-          if [ "${{ needs.initial.result }}" != "success" ]; then
-            echo "::error::initial checks failed"
+          if [ "${{ needs.gate-check.result }}" != "success" ]; then
+            echo "::error::trigger, initial or executor checks failed"
             exit 1
           fi
-          # No run-full-tests marker -> heavy tests were skipped; keep the
-          # gate red so the PR is not mergeable until they run.
-          if [ "$HAS_MARKER" != "true" ]; then
-            echo "::error::full tests have not run — tick 'Force run full tests' or comment '/genvm-run-tests'"
-            exit 1
-          fi
-          results="${{ needs.matrix-tests.result }}"
-          echo "$results"
-          # Herestring, not `echo "$results" |`: this is the last gate before a
-          # PR is mergeable, and under `pipefail` a non-zero left-hand side would
-          # make the condition false — i.e. fail OPEN, reporting green for a
-          # matrix that failed. Nothing should be able to swallow that.
-          if grep -qiE '(failure|cancelled|skipped)' <<<"$results"; then
-            echo "::error::one or more full-test jobs failed/cancelled/skipped"
-            exit 1
-          fi
+
+  full-tests-close:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # `env` is not available to a job's `if`, so this repeats FULL_TESTS. Runs
+    # even when opening failed, so the matrix result still reaches the head
+    if: >-
+      always() && needs.full-tests-open.result != 'skipped' &&
+      (github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'run-full-tests'))
+    needs: [full-tests-open, gate-check, matrix-tests]
+    permissions:
+      checks: write
+      contents: read
+      statuses: write
+    outputs:
+      result: ${{ steps.result.outputs.result }}
+    steps:
+      # Any job of a cancelled run may report cancelled or failure; a skipped
+      # matrix is no proof either
+      - name: Decide the result
+        id: result
+        if: ${{ !cancelled() }}
+        env:
+          RESULT: >-
+            ${{ ((needs.gate-check.result != 'success' || needs.matrix-tests.result != 'success') && 'failure')
+            || 'success' }}
+        run: echo "result=$RESULT" >>"$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: ${{ always() }}
+        with:
+          persist-credentials: false
+      - name: Close the full-tests status and gate
+        if: ${{ always() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RESULT: ${{ steps.result.outputs.result || 'cancelled' }}
+          GATE: ${{ needs.full-tests-open.outputs.gate }}
+        run: |
+          ./support/ci/run.sh tool full-tests-check --sha "$HEAD_SHA" close \
+            --result "$RESULT" ${GATE:+--gate "$GATE"}
 
   # Reports here, not from a workflow_run handler: this run is dispatched with
   # GITHUB_TOKEN, so its completion never triggers workflow_run. Runs the PR
@@ -309,7 +360,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: ${{ always() && inputs.request_id != '' && github.run_attempt == 1 }}
-    needs: [validate-end, release-pipeline-test]
+    needs: [validate-end, full-tests-close, release-pipeline-test]
     permissions:
       contents: read
       issues: write
@@ -319,7 +370,7 @@ jobs:
         if: ${{ always() }}
         with:
           persist-credentials: false
-      # A superseded run still reaches here, with validate-end failed by the cancel.
+      # A superseded run still reaches here, with its jobs failed by the cancel.
       # Last before the report, so a cancel landing during checkout is seen
       - name: Mark cancelled run
         if: ${{ cancelled() }}
@@ -336,6 +387,8 @@ jobs:
           RUN_CONCLUSION: >-
             ${{ env.RUN_CONCLUSION
             || (needs.validate-end.result != 'success' && needs.validate-end.result)
+            || (needs.full-tests-close.result != 'success' && 'incomplete')
+            || (needs.full-tests-close.outputs.result != 'success' && needs.full-tests-close.outputs.result)
             || (needs.release-pipeline-test.result != 'skipped' && needs.release-pipeline-test.result)
             || 'success' }}
         run: ./support/ci/run.sh tool full-tests-command complete
