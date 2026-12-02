@@ -175,10 +175,11 @@ class DeployDocs(ci_lib.Tool):
 				return 0
 			except subprocess.CalledProcessError:
 				if attempt == 4:
-					print('docs push failed after 5 attempts')
-					return 1
+					break
 				print(f'docs push failed; retrying publication (attempt {attempt + 2}/5)')
 				time.sleep(2**attempt)
+		print('docs push failed after 5 attempts')
+		return 1
 
 
 COMMANDS = [DeployDocs()]

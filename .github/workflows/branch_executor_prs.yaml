@@ -19,7 +19,8 @@ name: branch / open linked executor PRs
 #
 # pull_request_target gives a manager-scoped write token for the comment; the
 # cross-repo executor PR needs a PAT with genvm-executor access
-# (GENVM_EXECUTOR_PR_TOKEN) — the default GITHUB_TOKEN cannot reach another repo.
+# (GENVM_EXECUTOR_PR_TOKEN of the executor-prs environment) — the default
+# GITHUB_TOKEN cannot write to another repo.
 # We check out only the base repo to run the trusted script — never PR code.
 
 on:
@@ -48,6 +49,7 @@ defaults:
 
 jobs:
   open:
+    environment: executor-prs
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

@@ -28,6 +28,7 @@
 
 ## releasing/
 - [versioning.md](releasing/versioning.md) — release trains, `.genvm-monorepo-root`, version tools
+- [promote.md](releasing/promote.md) — RCs, promoting `v<X>-dev` to `v<X>`, credential environments
 - [release-build.md](releasing/release-build.md) — nix packages, platforms, release assets
 
 ## extending/

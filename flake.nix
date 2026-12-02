@@ -189,6 +189,11 @@
           # files. Wired into CI by support/ci/pipelines/commit-hooks.sh and
           # installed into .git/hooks by the `full` dev shell's shellHook.
           hooks-python = pkgs.python312;
+          # Sees what the type-checked trees import: genvm-tool's dependencies and pytest
+          pyright-python = pkgs.python312.withPackages (ps: [ ps.pytest ] ++ genvm-tool.dependencies);
+          pyright-with-deps = pkgs.writeShellScriptBin "pyright" ''
+            exec ${pkgs.pyright}/bin/pyright --pythonpath ${pyright-python}/bin/python3 "$@"
+          '';
           # cargo fmt per crate: each Cargo.toml picks up its own edition, so
           # the manager's independent workspaces all format correctly.
           cargo-fmt-all = pkgs.writeShellScript "cargo-fmt-all" ''
@@ -304,6 +309,14 @@
               # --- manager-owned languages: python, lua, ts, nix --------
               ruff.enable = true;
               ruff-format.enable = true;
+              # Scope and settings are in pyrightconfig.json
+              pyright = {
+                enable = true;
+                package = pyright-with-deps;
+                files = "(\\.pyi?|^pyrightconfig\\.json)$";
+                pass_filenames = false;
+                require_serial = true;
+              };
               stylua = {
                 enable = true;
                 files = "\\.lua$";

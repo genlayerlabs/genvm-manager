@@ -22,8 +22,8 @@ manager push projects its gitlinks onto executor branches. Why:
 
 Boxes: *Force run full tests*, *Provision executor PRs* (force-push each mirror
 branch to the pinned gitlink, after a rebase or an amend). Nothing works without
-the **`ci-safe`** label, since these jobs run the
-PR's own `support/ci/` scripts with deploy keys in scope. Authors with write
+the **`ci-safe`** label, since full tests run the PR's own code with CI secrets in
+scope; provisioning runs `main`'s scripts. Authors with write
 access get it automatically. Everyone else needs a maintainer to add it after
 reading the diff
 
@@ -39,7 +39,8 @@ refuses, listing every unmet gate, unless:
 1. The commenter is an admin, or a writer and the PR head carries an approval
    from a writer who is neither the author nor the commenter, with no writer's
    change request
-2. The base is `v<X>-dev`, or `v<X>` for an admin; the PR is not from a fork
+2. The base is `v<X>-dev`, or `v<X>` for an admin with `v<X>-dev` as the head;
+   the PR is not from a fork
 3. `E2E Tests` and every check the base requires succeeded on the head
 4. The head is strictly ahead of the base and has no merge commits
 
@@ -47,11 +48,18 @@ The push then syncs executor branches as any manager push does
 
 ## Gates
 
-`queue.yaml` always runs the pre-commit hooks. On a `pull_request` event it also
-requires 0 commits behind base and the executor precondition — every repo
-rebased, every pinned executor commit pushed — which is skipped for fork PRs.
-The heavy matrix runs with the `run-full-tests` marker or a one-shot
-`/genvm-run-tests`; otherwise the check stays red on purpose
+`queue.yaml` reports on the PR head:
+
+| Check | Passes when |
+|---|---|
+| `validate-end` | Pre-commit hooks pass, the head is 0 commits behind base, and the executor precondition holds: every repo rebased, every pinned executor commit pushed. Forks skip the precondition |
+| `full-tests` | The heavy matrix passed. It runs with the `run-full-tests` marker or a one-shot `/genvm-run-tests`; until then this commit status stays pending as *Not run*. A fork PR never gets it, so it lands only through a maintainer's branch |
+| `full-tests-gate` | The same result as a check run, which the rulesets and the merge train require, since the train cannot read statuses. GitHub lists it under an unrelated workflow; read `full-tests` instead |
+
+A command runs beside the push run instead of cancelling it, so with
+`run-full-tests` set it adds a second matrix on the same head. A push cancels the
+commands of older heads. The newest full run owns `full-tests`; an older one
+never overwrites it
 
 The App re-verifies the exact tested head, base, synthetic merge, approvals,
 native CI, E2E proof and dependency closure. It squash-merges only the manager
@@ -77,8 +85,7 @@ does fixing a defect you find in your own diff
 | Symptom | Fix |
 | --- | --- |
 | Panel does nothing | missing `ci-safe` |
-| `full tests have not run` | tick *Force run full tests* or comment `/genvm-run-tests` |
-| *GenVM full* still red or cancelled after `/genvm-run-tests` | expected: the command runs in its own check suite and cancels the automatic run; follow the linked run instead |
+| `full-tests` pending, *Not run* | tick *Force run full tests* or comment `/genvm-run-tests` |
 | `... commit(s) behind base` | rebase, `push --force-with-lease` |
 | `pinned commit ... is not on the executor repo` | push it, or tick *Provision executor PRs* |
 | Approval revoked | re-request approval for the current head |

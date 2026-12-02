@@ -45,7 +45,8 @@ one install root, so a full install is one platform asset plus
 `genvm-universal`. The platform asset already carries every active executor
 line ([versioning.md](versioning.md))
 
-`version_override` sets both the release tag and the embedded manager version.
+`version_override` sets both the release tag and the embedded manager version;
+which refs may publish which tag: [promote.md](promote.md).
 The plan passes the resolved version to every build and test cell, which applies
 it to `.genvm-monorepo-root` before source setup. Nix reads that file for
 `GENVM_PROFILE`, so an override changes the build inputs and cache keys.
@@ -61,12 +62,16 @@ with either:
 
 ```bash
 sha256sum -c --ignore-missing SHA256SUMS
-gh attestation verify genvm-amd64-linux.tar.xz --owner genlayerlabs
+gh attestation verify genvm-amd64-linux.tar.xz --owner genlayerlabs \
+  --signer-workflow genlayerlabs/genvm-manager/.github/workflows/release.yaml \
+  --source-ref refs/heads/v0.6
 ```
 
 The second one is the stronger check: it proves the file came out of this
-repository's release workflow, not merely that it matches a list published
-alongside it
+repository's release workflow on the branch that may publish it, `v<X>` for a final
+and `v<X>-dev` for an RC, not merely that it matches a list published alongside it.
+Without `--signer-workflow` and `--source-ref` any workflow of the organization
+passes
 
 To exercise the whole pipeline on a PR without releasing anything, add the
 `test-release-pipeline` label: `queue.yaml` then runs the same
