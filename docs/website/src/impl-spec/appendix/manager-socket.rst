@@ -295,11 +295,40 @@ started with one, ``host_genvm_id``. Variants:
           "cause": str,            # exited | cancelled | deadline | shutdown
           "exit_code": i64?,       # null when killed before exit code known
           "consumed_result": bytes?,  # what the executor sent via consume_result
-          "metrics": map?,
+          "metrics": map,
           "finished_at": str,      # RFC3339
           "version_major": u32, "version_minor": u32,
           "artifact_sizes": { "stdout": u64, "stderr": u64,
                               "genvm_log": u64 } } }
+
+   ``metrics`` is diagnostics, never consensus data ::
+
+      { "llm": map?, "web": map?,   # manager modules, null when not run
+        "executor": { "version": str, "report": map? }?,
+        "nested_executors": [ { "genvm_id": u64, "version": str,
+                                "report": map? } ] }
+
+   ``report`` is what that executor sent via ``report_metrics``, opaque to the
+   manager: its shape belongs to ``version``. ``executor`` is null when the
+   top-level executor sent none, as v0.2 never does. Nested runs are listed in
+   completion order. A v0.4 report, durations in microseconds and sizes in
+   bytes ::
+
+      { "vms": { "<det|nondet>/<spawn_kind>": {   # finished VMs only
+            "count": u64, "cpu": u64, "busy": u64, "wall": u64,
+            "wait": u64 } },   # busy includes blocking host I/O
+        "concurrency": { "busy_any": u64, "busy_parallel": u64,
+                         "max_parallel": u64 },   # VMs polled at once
+        "allow_two_workers": bool,
+        "nondet_queue": { "tasks": u64, "wait": u64 },
+        "memory": { "limiter": u32, "wasm_memory": u64 }?,  # null before spawn
+        "process": { "user_cpu": u64, "system_cpu": u64, "max_rss": u64,
+                     "virtual_peak": u64? },   # null without /proc
+        "supervisor": { "precompile_hits": u64, "compiled_modules": u64,
+                        "compilation_time": u64 },
+        "web_module": { "calls": u64, "time": u64 },
+        "llm_module": { "calls": u64, "time": u64 },
+        "hosts": [ { "time": u64 } ] }
 
    An internal manager failure after the spawn also ends in ``finished`` with
    a null ``exit_code``. Its cause is ``exited`` unless a termination cause was

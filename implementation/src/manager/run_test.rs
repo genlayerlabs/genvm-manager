@@ -113,6 +113,7 @@ fn fake_execution_with_host_id(
         stderr: tokio::sync::OnceCell::new(),
         log_sink: Arc::new(LogSinkInner::new(false)),
         consumed_result: tokio::sync::OnceCell::new(),
+        executor_metrics: Default::default(),
         process_handle: tokio::sync::Mutex::new(None),
         spawned: AtomicBool::new(false),
         cancel_requested: AtomicBool::new(false),

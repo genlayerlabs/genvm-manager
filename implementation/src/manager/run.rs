@@ -257,6 +257,14 @@ pub struct SingleGenVMContextDone {
     pub exit_code: Option<i64>,
 }
 
+/// Reports as each executor sent them. Their shape belongs to the executor
+/// line, so every entry is tagged with the version that produced it
+#[derive(Default)]
+struct ExecutorMetrics {
+    top: Option<serde_json::Value>,
+    nested: Vec<serde_json::Value>,
+}
+
 struct SingleGenVMContext {
     id: GenVMId,
     host_genvm_id: Option<String>,
@@ -276,6 +284,7 @@ struct SingleGenVMContext {
     stderr: tokio::sync::OnceCell<String>,
     log_sink: LogSink,
     consumed_result: tokio::sync::OnceCell<Vec<u8>>,
+    executor_metrics: std::sync::Mutex<ExecutorMetrics>,
 
     process_handle: tokio::sync::Mutex<Option<tokio::process::Child>>,
     spawned: AtomicBool,
@@ -1341,6 +1350,7 @@ struct ManagerHostStream {
     consumed_result: sync::DArc<tokio::sync::OnceCell<Vec<u8>>>,
     genvm_id: GenVMId,
     is_top_level: bool,
+    version: String,
     state: Arc<ManagerHostStreamState>,
 }
 
@@ -1609,6 +1619,7 @@ fn read_manager_host_stream(
             consumed_result,
             genvm_id,
             is_top_level,
+            version,
             state: stream_state,
         } = stream;
 
@@ -1722,6 +1733,37 @@ fn read_manager_host_stream(
                         log_error_into!(@operator, &LoggerWithId, genvm_id:id = genvm_id.0, error:ah = &e; "failed to send run_nested reply");
                     }
                 }
+                Ok(host_fns::Methods::ReportMetrics) => {
+                    // Unbounded like `consume_result`: the executor this manager
+                    // spawned writes it, not the contract
+                    let data = match read_length_prefixed(&mut reader, u32::MAX as usize).await {
+                        Ok(data) => data,
+                        Err(e) => {
+                            log_error_into!(@operator, &LoggerWithId, genvm_id:id = genvm_id.0, error:ah = &e; "failed to read metrics report");
+                            return;
+                        }
+                    };
+                    let report = serde_json::from_slice(&data).unwrap_or_else(|e| {
+                        log_warn_into!(@operator, &LoggerWithId, genvm_id:id = genvm_id.0, error:err = e; "malformed metrics report");
+                        serde_json::Value::Null
+                    });
+                    let mut metrics = exec_ctx
+                        .executor_metrics
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    if is_top_level {
+                        metrics.top = Some(serde_json::json!({
+                            "version": version,
+                            "report": report,
+                        }));
+                    } else {
+                        metrics.nested.push(serde_json::json!({
+                            "genvm_id": genvm_id.0,
+                            "version": version,
+                            "report": report,
+                        }));
+                    }
+                }
                 Ok(host_fns::Methods::ResolveCallContractExecutor) => {
                     // The do-nothing route: a request that did not opt into
                     // `hook_cross_contract_calls` gets this arm instead of the
@@ -1786,11 +1828,24 @@ async fn finish_execution(
         GENVM_BY_ID_LOGGER.pin().remove(&exec.id);
     });
 
-    let metrics = exec
-        .execution_context
-        .get()
-        .map(|ctx| ctx.collect_metrics())
-        .unwrap_or(serde_json::Value::Null);
+    let mut metrics = super::execution_context::collect_module_metrics(
+        exec.execution_context.get().map(|ctx| &**ctx),
+    );
+    let executors = std::mem::take(
+        &mut *exec
+            .executor_metrics
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()),
+    );
+    metrics.insert(
+        "executor".to_owned(),
+        executors.top.unwrap_or(serde_json::Value::Null),
+    );
+    metrics.insert(
+        "nested_executors".to_owned(),
+        serde_json::Value::Array(executors.nested),
+    );
+    let metrics = serde_json::Value::Object(metrics);
 
     log_debug!(id = exec.id, metrics:serde = metrics; "metrics collected");
 
@@ -2006,6 +2061,7 @@ fn execution_data_from_request(
     let mut method_hosts = vec![0; host_fns::Methods::SIZE];
     method_hosts[host_fns::Methods::ConsumeResult as usize] = 1;
     method_hosts[host_fns::Methods::RunNested as usize] = 1;
+    method_hosts[host_fns::Methods::ReportMetrics as usize] = 1;
     if !req.hook_cross_contract_calls {
         method_hosts[host_fns::Methods::ResolveCallContractExecutor as usize] = 1;
     }
@@ -2158,6 +2214,7 @@ impl Ctx {
                     req.debug_mode.capture() == genvm_common::debug_mode::Capture::Unbounded,
                 )),
                 consumed_result: tokio::sync::OnceCell::new(),
+                executor_metrics: Default::default(),
 
                 cancel_requested: AtomicBool::new(false),
                 cancel_notify: tokio::sync::Notify::new(),
@@ -2581,8 +2638,8 @@ async fn run_genvm_process(
     let (read_fd, write_fd) = create_log_pipe()?;
     let mut proc = build_genvm_command(command_path, &req, &forks, genvm_id, &write_fd);
 
-    // Setup manager host socketpair (host id=1 for consume_result, run_nested
-    // and -- unless the request hooks them -- resolve_call_contract_executor)
+    // Setup manager host socketpair (host id=1 for consume_result, run_nested,
+    // report_metrics and -- unless the request hooks them -- resolve_call_contract_executor)
     let (manager_parent, manager_child) = FdWrapper::socketpair()?;
     manager_parent.set_cloexec(true)?;
     manager_child.set_cloexec(false)?;
@@ -2668,6 +2725,7 @@ async fn run_genvm_process(
                 consumed_result,
                 genvm_id,
                 is_top_level,
+                version: version_str.to_owned(),
                 state: manager_stream_state.clone(),
             },
         ));

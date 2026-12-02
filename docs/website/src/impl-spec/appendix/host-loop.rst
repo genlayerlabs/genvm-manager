@@ -34,8 +34,10 @@ The executor accepts multiple ``--host`` arguments. Each host connection
 independently runs the protocol described below.
 
 In the manager deployment, host 0 is the node's host loop and host 1 is a
-socketpair to the manager. The manager serves ``consume_result``, ``run_nested``
-and -- by default -- ``resolve_call_contract_executor`` on host 1.
+socketpair to the manager. The manager serves ``consume_result``, ``run_nested``,
+``report_metrics`` and -- by default -- ``resolve_call_contract_executor`` on
+host 1. An executor sends ``report_metrics`` only when ``method_hosts`` maps it
+explicitly, so a plain host never receives it.
 
 ``resolve_call_contract_executor`` moves to host 0 only when the run request sets
 ``hook_cross_contract_calls`` (see :doc:`manager-socket`). Otherwise the manager
@@ -169,4 +171,10 @@ result, clean-finish vs crash) is reported by the manager's terminal event
        json/methods/notify_nondet_disagreement:
          call_no := read_u32_le
          host_notify_nondet_disagreement(call_no)
+         # note: this method doesn't send any response
+
+       json/methods/report_metrics:
+         # Sent at most once, right before consume_result. A JSON object whose
+         # shape belongs to the executor line
+         report := json_decode(read_slice())
          # note: this method doesn't send any response

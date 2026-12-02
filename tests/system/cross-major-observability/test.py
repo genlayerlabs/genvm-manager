@@ -139,6 +139,12 @@ class ObservabilityStep(cross_major.CrossMajorStep):
 		for result in (leader, validator, sync):
 			assert result.result_kind == host_fns.ResultCode.RETURN, result
 			assert result.result_data == expected, (result.result_data, expected)
+			# v0.2 reports no metrics, the nested v0.4 child does
+			assert result.metrics is not None
+			assert result.metrics['executor'] is None, result.metrics
+			[nested] = result.metrics['nested_executors']
+			assert nested['version'].startswith('v0.4'), nested
+			assert nested['report']['vms']['det/initial']['count'] == 1, nested
 		assert routes == [ADDR_OBSERVER_V04] * 3, routes
 		self.notes.append(('nested context', expected))
 

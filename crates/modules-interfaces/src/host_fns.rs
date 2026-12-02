@@ -25,10 +25,11 @@ pub enum Methods {
     ConsumeResult = 6,
     ResolveCallContractExecutor = 7,
     RunNested = 8,
+    ReportMetrics = 9,
 }
 
 impl Methods {
-    pub const SIZE: usize = 9;
+    pub const SIZE: usize = 10;
     pub fn value(self) -> u8 {
         match self {
             Methods::StorageRead => 0,
@@ -40,6 +41,7 @@ impl Methods {
             Methods::ConsumeResult => 6,
             Methods::ResolveCallContractExecutor => 7,
             Methods::RunNested => 8,
+            Methods::ReportMetrics => 9,
         }
     }
     pub fn str_snake_case(self) -> &'static str {
@@ -53,6 +55,7 @@ impl Methods {
             Methods::ConsumeResult => "consume_result",
             Methods::ResolveCallContractExecutor => "resolve_call_contract_executor",
             Methods::RunNested => "run_nested",
+            Methods::ReportMetrics => "report_metrics",
         }
     }
 }
@@ -71,6 +74,7 @@ impl TryFrom<u8> for Methods {
             6 => Ok(Methods::ConsumeResult),
             7 => Ok(Methods::ResolveCallContractExecutor),
             8 => Ok(Methods::RunNested),
+            9 => Ok(Methods::ReportMetrics),
             _ => Err(()),
         }
     }
