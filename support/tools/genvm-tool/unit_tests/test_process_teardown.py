@@ -20,7 +20,7 @@ class _Process:
 	def kill(self):
 		self.killed = True
 
-	async def wait(self):
+	async def wait(self) -> int | None:
 		await asyncio.Event().wait()
 
 

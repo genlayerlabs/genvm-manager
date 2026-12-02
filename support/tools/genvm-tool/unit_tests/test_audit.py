@@ -1,6 +1,7 @@
 """How scanner answers become findings and reports, and when a scan refuses to run."""
 
 import dataclasses
+import email.message
 import io
 import json
 import subprocess
@@ -8,7 +9,7 @@ import types
 import urllib.error
 
 import pytest
-from genvm_tool import cmd_audit, common
+from genvm_tool import cmd_audit, common, formatter
 
 CARGO_LOCK = """\
 version = 4
@@ -100,9 +101,8 @@ def _findings(tmp_path):
 
 
 def _ctx(root):
-	return types.SimpleNamespace(
-		root=root, logger=types.SimpleNamespace(info=lambda *args, **kwargs: None)
-	)
+	silent = formatter.NoFormatter.INSTANCE
+	return common.Context(root=root, logger=silent, printer=silent, python_command=[])
 
 
 def test_first_party_path_crates_are_skipped_and_vendored_ones_kept(tmp_path):
@@ -365,7 +365,9 @@ def test_a_vendored_manifest_without_usable_pins_is_a_failure(
 
 
 def _http_error(code):
-	return urllib.error.HTTPError('url', code, 'no', {}, io.BytesIO())
+	return urllib.error.HTTPError(
+		'url', code, 'no', email.message.Message(), io.BytesIO()
+	)
 
 
 def test_osv_query_retries_5xx_follows_pages_and_fails_fast_on_4xx(monkeypatch):

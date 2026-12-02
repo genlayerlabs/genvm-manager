@@ -230,7 +230,8 @@ def gh(
 	# parses this process's stdout is unaffected. The token travels in the
 	# environment, never in argv, so there is nothing to redact here.
 	print(f'+ gh {" ".join(shlex.quote(a) for a in args)}', file=sys.stderr, flush=True)
-	for attempt in range(attempts):
+	attempt = 0
+	while True:
 		result = subprocess.run(
 			['gh', *args],
 			env=env,
@@ -238,17 +239,16 @@ def gh(
 			text=True,
 			capture_output=True,
 		)
-		if result.returncode == 0 or not _is_transient(result):
+		attempt += 1
+		if result.returncode == 0 or not _is_transient(result) or attempt >= attempts:
 			break
-		if attempt + 1 < attempts:
-			delay = _RETRY_BACKOFF_S * (attempt + 1)
-			print(
-				f'  transient failure, retrying in {delay:.0f}s '
-				f'(attempt {attempt + 1}/{attempts})',
-				file=sys.stderr,
-				flush=True,
-			)
-			time.sleep(delay)
+		delay = _RETRY_BACKOFF_S * attempt
+		print(
+			f'  transient failure, retrying in {delay:.0f}s (attempt {attempt}/{attempts})',
+			file=sys.stderr,
+			flush=True,
+		)
+		time.sleep(delay)
 	if result.returncode != 0:
 		# Callers pass check=False for expected failures (a 404 for an absent
 		# branch), so this is a note, not an error — but without it a `gh` that

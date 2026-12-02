@@ -11,7 +11,6 @@ import abc
 import collections.abc
 import dataclasses
 import enum
-import io
 import json
 import threading
 import traceback
@@ -108,8 +107,11 @@ class _WithKeysFormatter(Formatter):
 		return _WithKeysFormatter(self.parent, {**self.keys, **keys})
 
 
-class NoFormatter(Formatter):
+class NoFormatter(Formatter, Sink):
 	"""A formatter that drops everything (a silent logger/sink)."""
+
+	def put(self, main_topic: str, **kv) -> None:
+		pass
 
 	def dump(self, level: Level, message: str, **kwargs) -> None:
 		pass
@@ -182,7 +184,7 @@ def _to_safe_str(x: str) -> str:
 
 class LockableTextIO(metaclass=abc.ABCMeta):
 	@abc.abstractmethod
-	def __enter__(self) -> io.TextIOBase: ...
+	def __enter__(self) -> typing.TextIO: ...
 	@abc.abstractmethod
 	def __exit__(self, exc_type, exc_val, exc_tb) -> None: ...
 
@@ -195,10 +197,10 @@ class Lockable(typing.Protocol):
 class NoLockTextIO(LockableTextIO):
 	"""A `LockableTextIO` that never locks — for already-serialised output."""
 
-	def __init__(self, file: io.TextIOBase):
+	def __init__(self, file: typing.TextIO):
 		self.file = file
 
-	def __enter__(self) -> io.TextIOBase:
+	def __enter__(self) -> typing.TextIO:
 		return self.file
 
 	def __exit__(self, exc_type, exc_val, exc_tb):
@@ -208,13 +210,13 @@ class NoLockTextIO(LockableTextIO):
 class DefaultLockableTextIO(LockableTextIO):
 	lock: Lockable
 
-	def __init__(self, file: io.TextIOBase, lock: Lockable | None = None):
+	def __init__(self, file: typing.TextIO, lock: Lockable | None = None):
 		if lock is None:
 			lock = threading.Lock()
 		self.lock = lock
 		self.file = file
 
-	def __enter__(self) -> io.TextIOBase:
+	def __enter__(self) -> typing.TextIO:
 		self.lock.acquire()
 		return self.file
 
@@ -231,7 +233,7 @@ class TextFormatter(Formatter, Sink):
 	def accepts(self, level: Level) -> bool:
 		return level.value >= self.min_level.value
 
-	def _do_dump(self, f: io.TextIOBase, ind, data):
+	def _do_dump(self, f: typing.TextIO, ind, data):
 		if isinstance(data, (set, frozenset, BaseException)):
 			data = _log_unwrap(data)
 		if dataclasses.is_dataclass(data):
@@ -358,11 +360,12 @@ class JsonFormatter(Formatter, Sink):
 		return level.value >= self.min_level.value
 
 	def put(self, main_topic: str, **kv):
-		dct = {}
+		dct: dict[str, typing.Any] = {}
 		if level := kv.get('level'):
 			dct['level'] = level
 		dct['message'] = main_topic
-		dct.update(_log_unwrap(kv))
+		seen: set[int] = set()
+		dct.update((k, _log_unwrap(v, seen)) for k, v in kv.items())
 		with self.file as f:
 			json.dump(dct, f)
 			f.write('\n')

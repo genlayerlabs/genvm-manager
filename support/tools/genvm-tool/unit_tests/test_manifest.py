@@ -26,6 +26,7 @@ SCHEDULE = {
 
 def _micro_yaml_loads():
 	spec = importlib.util.spec_from_file_location('micro_yaml', MICRO_YAML)
+	assert spec is not None and spec.loader is not None
 	module = importlib.util.module_from_spec(spec)
 	spec.loader.exec_module(module)
 	return module.loads

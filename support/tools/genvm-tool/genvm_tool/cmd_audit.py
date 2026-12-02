@@ -287,16 +287,18 @@ def _osv_query(query: dict) -> list[dict]:
 			headers={'Content-Type': 'application/json'},
 			method='POST',
 		)
-		for attempt in range(_OSV_ATTEMPTS):
+		attempt = 0
+		while True:
 			try:
 				body = _fetch_json(request, 30)
 				break
 			except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+				attempt += 1
 				# A 4xx fails identically on a replay
 				terminal = isinstance(e, urllib.error.HTTPError) and e.code < 500
-				if terminal or attempt == _OSV_ATTEMPTS - 1:
+				if terminal or attempt == _OSV_ATTEMPTS:
 					raise common.ToolError(f'OSV query {query} failed: {e}') from e
-				time.sleep(_OSV_BACKOFF_S * (attempt + 1))
+				time.sleep(_OSV_BACKOFF_S * attempt)
 		vulns += body.get('vulns', [])
 		token = body.get('next_page_token')
 		if not token:

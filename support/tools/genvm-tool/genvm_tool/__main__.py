@@ -152,7 +152,7 @@ def _create_parser(full: bool = False) -> argparse.ArgumentParser:
 	parser.add_argument('--print-manpage', action=_PrintManpageAction)
 	parser.add_argument(
 		'-C', '--chdir', help='change working directory before doing anything'
-	).complete = shtab.DIRECTORY
+	).complete = shtab.DIRECTORY  # pyright: ignore[reportAttributeAccessIssue]  # shtab reads this ad-hoc attribute
 	parser.add_argument(
 		'--log-format', choices=['text', 'json'], default='text', help='log format'
 	)

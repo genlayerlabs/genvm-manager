@@ -26,6 +26,7 @@ import os
 import re
 import subprocess
 import urllib.parse
+from collections.abc import Sequence
 
 import ci_lib
 import gh_common
@@ -103,7 +104,7 @@ def required_checks(rules: list[dict]) -> list[tuple[str, int | None]]:
 
 
 def check_failures(
-	required: list[tuple[str, int | None]], runs: list[dict], statuses: list[dict]
+	required: Sequence[tuple[str, int | None]], runs: list[dict], statuses: list[dict]
 ) -> list[str]:
 	failures = []
 	for context, app in required:

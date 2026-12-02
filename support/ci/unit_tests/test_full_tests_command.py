@@ -247,7 +247,9 @@ def test_find_run_matches_unique_request(monkeypatch):
 		),
 	)
 
-	assert command.find_run('700-1')['databaseId'] == 2
+	run = command.find_run('700-1')
+	assert run is not None
+	assert run['databaseId'] == 2
 	assert command.find_run('701-1') is None
 
 
@@ -277,4 +279,6 @@ def test_status_comment_ignores_forged_marker(monkeypatch):
 		),
 	)
 
-	assert command.status_comment('42', '123', '9')['id'] == 3
+	comment = command.status_comment('42', '123', '9')
+	assert comment is not None
+	assert comment['id'] == 3
