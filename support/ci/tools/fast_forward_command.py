@@ -9,8 +9,8 @@ bypasses the base branch's rulesets, which is why every gate lives here:
 1. The commenter is an admin, or a writer and the head carries an approval from
 	a writer other than the author and the commenter, with no writer's change
 	request outstanding
-2. The base is a dev branch, or a release branch and the commenter is an admin;
-	the PR is not from a fork
+2. The base is a dev branch, or a release branch `v<X>` whose head is `v<X>-dev`
+	and the commenter is an admin; the PR is not from a fork
 3. `E2E Tests` and every check the base's rulesets require concluded `success`
 	on the head, and the rulesets hold nothing else the push could violate
 4. The head is strictly ahead of the base tip, without merge commits
@@ -189,6 +189,8 @@ def gate(pr: dict, sender: str) -> list[str]:
 	if RELEASE_BRANCH_RE.fullmatch(base):
 		if sender_permission != 'admin':
 			failures.append(f'only an admin may fast-forward the release branch `{base}`')
+		if pr['head']['ref'] != f'{base}-dev':
+			failures.append(f'`{base}` takes only `{base}-dev`, not `{pr["head"]["ref"]}`')
 	elif not DEV_BRANCH_RE.fullmatch(base):
 		failures.append(f'`{base}` is neither a dev nor a release branch')
 

@@ -22,8 +22,8 @@ manager push projects its gitlinks onto executor branches. Why:
 
 Boxes: *Force run full tests*, *Provision executor PRs* (force-push each mirror
 branch to the pinned gitlink, after a rebase or an amend). Nothing works without
-the **`ci-safe`** label, since these jobs run the
-PR's own `support/ci/` scripts with deploy keys in scope. Authors with write
+the **`ci-safe`** label, since full tests run the PR's own code with CI secrets in
+scope; provisioning runs `main`'s scripts. Authors with write
 access get it automatically. Everyone else needs a maintainer to add it after
 reading the diff
 
@@ -39,7 +39,8 @@ refuses, listing every unmet gate, unless:
 1. The commenter is an admin, or a writer and the PR head carries an approval
    from a writer who is neither the author nor the commenter, with no writer's
    change request
-2. The base is `v<X>-dev`, or `v<X>` for an admin; the PR is not from a fork
+2. The base is `v<X>-dev`, or `v<X>` for an admin with `v<X>-dev` as the head;
+   the PR is not from a fork
 3. `E2E Tests` and every check the base requires succeeded on the head
 4. The head is strictly ahead of the base and has no merge commits
 

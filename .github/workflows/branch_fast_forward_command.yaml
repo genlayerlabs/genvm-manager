@@ -27,6 +27,8 @@ jobs:
       github.event.issue.pull_request &&
       github.event.comment.body == '/genvm-fast-forward' &&
       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+    # The only holder of the manager deploy key that may move a release branch
+    environment: promote
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

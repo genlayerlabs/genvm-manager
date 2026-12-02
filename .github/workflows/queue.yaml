@@ -197,7 +197,8 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
           MANAGER_REPO: ${{ github.repository }}
           MANAGER_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          EXECUTOR_TOKEN: ${{ secrets.GENVM_EXECUTOR_PR_TOKEN }}
+          # Only reads the public executor repo, so no executor credential
+          EXECUTOR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./support/ci/run.sh tool pr-branches check
 
   gate-check:

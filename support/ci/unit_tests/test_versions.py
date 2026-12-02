@@ -118,3 +118,58 @@ def test_bump_without_a_cargo_version_writes_nothing(root):
 	before = {p: p.read_bytes() for p in root.rglob('*') if p.is_file()}
 	assert bump() == 1
 	assert {p: p.read_bytes() for p in root.rglob('*') if p.is_file()} == before
+
+
+def release_tag(ref, override='', ref_type='branch'):
+	command = versions.ReleaseTag()
+	parser = argparse.ArgumentParser()
+	command.add_to(parser)
+	argv = ['--ref', ref, '--ref-type', ref_type, '--override', override]
+	return command.handler(parser.parse_args(argv))
+
+
+@pytest.mark.parametrize(
+	('version', 'ref', 'override', 'tag'),
+	[
+		('v0.6.0-rc13', 'v0.6-dev', '', 'v0.6.0-rc13'),
+		('v0.6.0-rc13', 'v0.6-dev', 'v0.6.0-rc18', 'v0.6.0-rc18'),
+		('v0.6.1-rc0', 'v0.6-dev', 'v0.6.1-rc2', 'v0.6.1-rc2'),
+		('v0.6.0', 'v0.6', '', 'v0.6.0'),
+		('v0.6.0', 'v0.6', 'v0.6.0', 'v0.6.0'),
+	],
+)
+def test_release_tag_accepts(root, capsys, version, ref, override, tag):
+	write_root(root, {**ROOT_CONF, 'version': version})
+	assert release_tag(ref, override) == 0
+	assert capsys.readouterr().out == f'{tag}\n'
+
+
+@pytest.mark.parametrize(
+	('version', 'ref', 'override', 'ref_type', 'reason'),
+	[
+		('v0.6.0-rc13', 'v0.6', '', 'branch', 'branch v0.6-dev,'),
+		('v0.6.0-rc13', 'feat/x', '', 'branch', 'branch v0.6-dev,'),
+		('v0.6.0-rc13', 'main', '', 'branch', 'branch v0.6-dev,'),
+		('v0.6.0-rc13', 'v0.6-dev', '', 'tag', 'not tag v0.6-dev'),
+		('v0.6.0', 'v0.6-dev', '', 'branch', 'branch v0.6,'),
+		('v0.6.0', 'main', '', 'branch', 'branch v0.6,'),
+		('v0.6.0-rc13', 'v0.6', 'v0.6.0', 'branch', 'only an RC'),
+		('v0.6.0-rc13', 'v0.6-dev', 'v0.6.0', 'branch', 'only an RC'),
+		('v0.6.0', 'v0.6', 'v0.6.1', 'branch', 'only an RC'),
+		('v0.6.0-rc13', 'v0.6-dev', 'v0.7.0-rc1', 'branch', 'same train'),
+		('v0.6.0-rc13', 'v0.6-dev', '0.6.0-rc14', 'branch', 'not a release version'),
+		('v0.6.0-rc13', 'v0.6-dev', 'v0.6.0-beta', 'branch', 'not a release version'),
+		('v0.6.0-rc13', 'v0.6-dev', 'v0.6.0-rc14 ', 'branch', 'not a release version'),
+		('v0.6.0-x', 'v0.6-dev', '', 'branch', 'not a release version'),
+		('v0.6.0-rc13', 'v0.6-dev', 'v0.06.0-rc14', 'branch', 'not a release version'),
+		('v0.6.0-rc13', 'v0.6-dev', 'v0.6.0-rc014', 'branch', 'not a release version'),
+		('v00.6.0', 'v00.6', '', 'branch', 'not a release version'),
+	],
+)
+def test_release_tag_rejects(root, capsys, version, ref, override, ref_type, reason):
+	write_root(root, {**ROOT_CONF, 'version': version})
+	assert release_tag(ref, override, ref_type) == 1
+	captured = capsys.readouterr()
+	assert captured.out == ''
+	assert captured.err.startswith('::error::')
+	assert reason in captured.err

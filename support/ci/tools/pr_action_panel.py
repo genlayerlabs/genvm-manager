@@ -29,9 +29,9 @@ Who may tick a box
 ------------------
 Three independent conditions, all required:
 
-1. the PR carries `ci-safe` — the same label the provision workflow
-check before running PR code with credentials in scope, so a target branch
-cannot be moved unless the PR is vetted;
+1. the PR carries `ci-safe` — the same label the provision workflow checks, so
+neither PR code runs with CI secrets nor executor branches move unless the PR
+is vetted;
 2. the edited comment was authored by the bot, i.e. it is the panel we posted;
 3. the user who edited it has write access to the repo.
 
@@ -175,9 +175,9 @@ def dispatch_full_tests(*, release_pipeline_test: bool):
 
 
 def dispatch_provision():
-	# Momentary: fire the executor-provisioning workflow for this PR. It runs from
-	# the default branch (trusted YAML) and checks out the PR head for the scripts
-	# behind its own ci-safe guard. A workflow_dispatch from GITHUB_TOKEN runs.
+	# Momentary: fire the executor-provisioning workflow for this PR. It runs the
+	# default branch's scripts behind its own ci-safe guard. A workflow_dispatch
+	# from GITHUB_TOKEN runs.
 	gh(
 		'workflow',
 		'run',
