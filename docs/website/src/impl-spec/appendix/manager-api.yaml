@@ -1028,6 +1028,69 @@ components:
             has no `default_network`, fails the run with `failed_to_start` before an
             executor is spawned. A delegated call inherits its caller's network
           example: dev
+        cgroup:
+          type: object
+          nullable: true
+          default: null
+          additionalProperties: false
+          required: [path, mode]
+          description: |
+            Linux cgroup v2 placement for every executor of the run, cross-line
+            children included. Absent means none. Any failure to honor it fails the
+            run, with `failed_to_start` for the top-level executor and as an internal
+            error of the call for a child; so do `margin` with `as_is` and a manager
+            not on Linux
+          properties:
+            path:
+              type: string
+              description: Absolute path of an existing cgroup v2 directory
+              example: /sys/fs/cgroup/genvm/duty
+            mode:
+              type: string
+              enum: [as_is, leaf]
+              description: |
+                `as_is` places executors into `path` and changes nothing there;
+                many runs may share it. `leaf` creates a child of `path` with
+                `memory.oom.group = 1`, sized by `memory_max` or else from
+                permits, and removes it after the run. The permit size is (run
+                permits in GiB + `executor_overhead_bytes`) × `margin`. Run permits
+                are `permits.nondet` for a run that is not `is_sync`, not
+                `no_modules` and has `n` in `permissions`, and `permits.sync`
+                otherwise. Before each cross-line child, at any depth, is placed
+                while more are alive than ever before in the run, it grows by
+                `executor_overhead_bytes` × `margin`; it never shrinks. Either size
+                is ceiled to a page, and a size of 0 fails the run. `path` must
+                enable the memory controller for its children
+            margin:
+              type: string
+              pattern: '^\s*[0-9]+\s*(/\s*[0-9]+\s*)?$'
+              default: "1"
+              description: |
+                Positive ratio, `n` or `n/d`, scaling a leaf's permit size; only
+                valid with `leaf` and without `memory_max`. Zero or a zero
+                denominator is a malformed frame
+              example: 5/4
+            memory_max:
+              type: integer
+              minimum: 1
+              description: |
+                Exact `memory.max` of a leaf in bytes, decoupled from permits and
+                never grown for cross-line children; only valid with `leaf` and
+                without `margin`
+              example: 268435456
+        oom_score_adj:
+          type: integer
+          nullable: true
+          default: null
+          minimum: -999
+          maximum: 1000
+          description: |
+            Linux `oom_score_adj` written by every executor of the run before exec,
+            cross-line children included, with or without `cgroup`; absent inherits
+            the manager's. -1000 fails the run, since it makes executors unkillable;
+            a value outside `i16` is a malformed frame.
+            Without `CAP_SYS_RESOURCE` a value below the inherited
+            `oom_score_adj_min` fails the run like a `cgroup` it cannot honor
         unsafe_overrides:
           type: object
           additionalProperties: false

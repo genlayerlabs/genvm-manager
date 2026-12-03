@@ -4,7 +4,7 @@ use std::{
     os::fd::AsRawFd,
     str::FromStr,
     sync::{
-        atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU16, Ordering},
         Arc,
     },
 };
@@ -190,6 +190,8 @@ pub enum Event {
         genvm_id: GenVMId,
         host_genvm_id: Option<String>,
         cause: FinishCause,
+        reason: Option<&'static str>,
+        memory_peak_bytes: Option<u64>,
         exit_code: Option<i64>,
         consumed_result: Option<Vec<u8>>,
         metrics: serde_json::Value,
@@ -254,6 +256,8 @@ pub struct SingleGenVMContextDone {
     pub version_major: u16,
     pub version_minor: u16,
     pub cause: FinishCause,
+    pub reason: Option<&'static str>,
+    pub memory_peak_bytes: Option<u64>,
     pub exit_code: Option<i64>,
 }
 
@@ -263,6 +267,13 @@ pub struct SingleGenVMContextDone {
 struct ExecutorMetrics {
     top: Option<serde_json::Value>,
     nested: Vec<serde_json::Value>,
+}
+
+#[derive(Default)]
+struct RunProcesses {
+    nested: usize,
+    closed: bool,
+    cgroup: Option<Arc<super::cgroup::RunCgroup>>,
 }
 
 struct SingleGenVMContext {
@@ -291,8 +302,9 @@ struct SingleGenVMContext {
     cancel_requested: AtomicBool,
     cancel_notify: tokio::sync::Notify,
     finish_cause: std::sync::Mutex<Option<FinishCause>>,
-    all_permits: crossbeam::atomic::AtomicCell<Option<Box<dyn std::any::Any + Send + Sync>>>,
-    nested_runs: AtomicUsize,
+    run_permits: crossbeam::atomic::AtomicCell<Option<tokio::sync::OwnedSemaphorePermit>>,
+    processes: std::sync::Mutex<RunProcesses>,
+    oom_score_adj: Option<i16>,
     nested_runs_done: tokio::sync::Notify,
     execution_context:
         tokio::sync::OnceCell<sync::DArc<super::execution_context::ExecutionContext>>,
@@ -348,12 +360,10 @@ impl SingleGenVMContext {
         }
     }
 
-    fn nested_run_started(&self) {
-        self.nested_runs.fetch_add(1, Ordering::SeqCst);
-    }
-
     fn nested_run_finished(&self) {
-        if self.nested_runs.fetch_sub(1, Ordering::SeqCst) == 1 {
+        let mut processes = self.processes.lock().unwrap();
+        processes.nested -= 1;
+        if processes.nested == 0 {
             self.nested_runs_done.notify_waiters();
         }
     }
@@ -361,8 +371,13 @@ impl SingleGenVMContext {
     async fn wait_for_nested_runs(&self) {
         loop {
             let notified = self.nested_runs_done.notified();
-            if self.nested_runs.load(Ordering::SeqCst) == 0 {
-                return;
+            {
+                let mut processes = self.processes.lock().unwrap();
+                // No child may start once admission and the run cgroup are released
+                processes.closed = true;
+                if processes.nested == 0 {
+                    return;
+                }
             }
             notified.await;
         }
@@ -397,6 +412,8 @@ impl SingleGenVMContext {
             genvm_id: self.id,
             host_genvm_id: self.host_genvm_id.clone(),
             cause: result.cause,
+            reason: result.reason,
+            memory_peak_bytes: result.memory_peak_bytes,
             exit_code: result.exit_code,
             consumed_result: result.consumed_result.clone(),
             metrics: result.metrics.clone(),
@@ -414,6 +431,10 @@ impl SingleGenVMContext {
         }
         self.events.send_replace(Snapshot::Event(event));
         true
+    }
+
+    fn cgroup(&self) -> Option<Arc<super::cgroup::RunCgroup>> {
+        self.processes.lock().unwrap().cgroup.clone()
     }
 
     fn publish_started(&self) {
@@ -1012,6 +1033,14 @@ pub struct Request {
     #[serde(default)]
     #[calldata(default = default_network)]
     pub network: Option<String>,
+    /// Cgroup for every executor of the run; absent means none
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[calldata(default = Option::default)]
+    pub cgroup: Option<super::cgroup::CgroupRequest>,
+    /// Written for every executor of the run; absent inherits the manager's
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[calldata(default = Option::default)]
+    pub oom_score_adj: Option<i16>,
 }
 
 fn default_hook_cross_contract_calls() -> bool {
@@ -1357,9 +1386,15 @@ struct ManagerHostStream {
 struct NestedRunRegistration(sync::DArc<SingleGenVMContext>);
 
 impl NestedRunRegistration {
-    fn new(exec_ctx: sync::DArc<SingleGenVMContext>) -> Self {
-        exec_ctx.nested_run_started();
-        Self(exec_ctx)
+    fn new(exec_ctx: sync::DArc<SingleGenVMContext>) -> Option<Self> {
+        {
+            let mut processes = exec_ctx.processes.lock().unwrap();
+            if processes.closed {
+                return None;
+            }
+            processes.nested += 1;
+        }
+        Some(Self(exec_ctx))
     }
 }
 
@@ -1698,7 +1733,10 @@ fn read_manager_host_stream(
                     // the only thing that pairs one with its request is arrival
                     // order on this stream. The caller is blocked inside its own
                     // call while this runs, so there is nothing to overlap with.
-                    let _registration = NestedRunRegistration::new(exec_ctx.clone());
+                    let Some(_registration) = NestedRunRegistration::new(exec_ctx.clone()) else {
+                        log_debug_into!(&LoggerWithId, genvm_id:id = genvm_id.0; "run_nested after the run finished");
+                        return;
+                    };
                     let reply = match calldata::decode_obj::<
                         genvm_modules_interfaces::NestedRunEnvelope,
                     >(&data)
@@ -1849,7 +1887,27 @@ async fn finish_execution(
 
     log_debug!(id = exec.id, metrics:serde = metrics; "metrics collected");
 
-    exec.all_permits.store(None);
+    // Taking the last reference removes a leaf, so read its counters first
+    let cgroup = exec.processes.lock().unwrap().cgroup.take();
+    let (reason, memory_peak_bytes) = if let Some(cgroup) = cgroup {
+        let reason = match cgroup.oom_killed() {
+            Ok(Some(true)) => Some("cgroup_oom_kill"),
+            Ok(_) => None,
+            Err(error) => {
+                log_warn_into!(@operator, &LoggerWithId, genvm_id:id = exec.id.0, error:ah = error; "failed to read run cgroup OOM counter");
+                None
+            }
+        };
+        let peak = cgroup.memory_peak_bytes().unwrap_or_else(|error| {
+            log_warn_into!(@operator, &LoggerWithId, genvm_id:id = exec.id.0, error:ah = error; "failed to read run cgroup memory peak");
+            None
+        });
+        (reason, peak)
+    } else {
+        (None, None)
+    };
+
+    exec.run_permits.store(None);
     wait_for_output(exec).await;
 
     let stdout = exec.stdout.get().map(|x| x.as_str()).unwrap_or("");
@@ -1864,10 +1922,16 @@ async fn finish_execution(
         stderr: stderr.to_owned(),
         genvm_log,
         metrics,
-        consumed_result: exec.consumed_result.get().cloned(),
+        consumed_result: if reason.is_some() {
+            None
+        } else {
+            exec.consumed_result.get().cloned()
+        },
         version_major: exec.version_major.load(Ordering::SeqCst),
         version_minor: exec.version_minor.load(Ordering::SeqCst),
         cause,
+        reason,
+        memory_peak_bytes,
         exit_code,
     };
     let event = exec.finished_event(&done);
@@ -1879,7 +1943,8 @@ async fn finish_execution(
 }
 
 fn fail_to_start(exec: &SingleGenVMContext, error: anyhow::Error) {
-    exec.all_permits.store(None);
+    exec.processes.lock().unwrap().cgroup.take();
+    exec.run_permits.store(None);
     let event = Event::FailedToStart {
         genvm_id: exec.id,
         host_genvm_id: exec.host_genvm_id.clone(),
@@ -2096,17 +2161,16 @@ fn execution_data_from_request(
     }
 }
 
-enum RunResources {
+enum RunResources<'a> {
     TopLevel {
-        permits: tokio::sync::OwnedSemaphorePermit,
-        modules_lock: Option<super::modules::ModuleLocks>,
+        modules_lock: Option<&'a super::modules::ModuleLocks>,
     },
     Nested {
         caller_stream: Arc<ManagerHostStreamState>,
     },
 }
 
-impl RunResources {
+impl RunResources<'_> {
     fn is_top_level(&self) -> bool {
         matches!(self, Self::TopLevel { .. })
     }
@@ -2219,8 +2283,9 @@ impl Ctx {
                 cancel_requested: AtomicBool::new(false),
                 cancel_notify: tokio::sync::Notify::new(),
                 finish_cause: std::sync::Mutex::new(None),
-                all_permits: crossbeam::atomic::AtomicCell::new(None),
-                nested_runs: AtomicUsize::new(0),
+                run_permits: crossbeam::atomic::AtomicCell::new(None),
+                processes: std::sync::Mutex::new(RunProcesses::default()),
+                oom_score_adj: req.oom_score_adj,
                 nested_runs_done: tokio::sync::Notify::new(),
                 execution_context: tokio::sync::OnceCell::new(),
             })
@@ -2307,6 +2372,9 @@ impl Ctx {
             hook_cross_contract_calls: parent_req.hook_cross_contract_calls,
             // Already resolved by the parent, so a child cannot pick another one.
             network: parent_req.network.clone(),
+            // The child joins the parent's cgroup and score through the run context.
+            cgroup: None,
+            oom_score_adj: None,
         };
         let mut execution_data = execution_data_from_request(&req, &full_ctx.config);
         execution_data.code = None;
@@ -2460,6 +2528,21 @@ async fn supervise_genvm_inner(
     modules_lock: Option<super::modules::ModuleLocks>,
     permits: tokio::sync::OwnedSemaphorePermit,
 ) -> anyhow::Result<()> {
+    // Hold admission even if launch fails after the executor is spawned.
+    exec_ctx.run_permits.store(Some(permits));
+    if let Some(adj) = req.oom_score_adj {
+        super::cgroup::check_oom_score_adj(adj)?;
+    }
+    if let Some(cgroup) = &req.cgroup {
+        let run_bytes = u64::from(full_ctx.run_ctx.permits_for(&req)) << 30;
+        let cgroup = super::cgroup::RunCgroup::new(
+            cgroup,
+            run_bytes,
+            full_ctx.config.executor_overhead_bytes,
+        )
+        .context("preparing the run cgroup")?;
+        exec_ctx.processes.lock().unwrap().cgroup = Some(Arc::new(cgroup));
+    }
     let execution_data = execution_data_from_request(&req, &full_ctx.config);
     let result = run_genvm_process(
         full_ctx,
@@ -2469,8 +2552,7 @@ async fn supervise_genvm_inner(
         exec_ctx.id,
         exec_ctx.gep(|ctx| &ctx.consumed_result),
         RunResources::TopLevel {
-            permits,
-            modules_lock,
+            modules_lock: modules_lock.as_ref(),
         },
     )
     .await;
@@ -2548,7 +2630,7 @@ async fn run_genvm_process(
     execution_data: genvm_modules_interfaces::ExecutionData,
     genvm_id: GenVMId,
     consumed_result: sync::DArc<tokio::sync::OnceCell<Vec<u8>>>,
-    resources: RunResources,
+    resources: RunResources<'_>,
 ) -> anyhow::Result<std::process::ExitStatus> {
     let network = full_ctx.config.network(req.network.as_deref())?.to_owned();
     let forks = full_ctx
@@ -2559,7 +2641,7 @@ async fn run_genvm_process(
     let is_top_level = resources.is_top_level();
     let caller_stream = resources.caller_stream();
     let modules_lock = match &resources {
-        RunResources::TopLevel { modules_lock, .. } => modules_lock.as_ref(),
+        RunResources::TopLevel { modules_lock } => *modules_lock,
         RunResources::Nested { .. } => None,
     };
     assert_eq!(
@@ -2669,9 +2751,20 @@ async fn run_genvm_process(
         }
     };
 
+    let cgroup = exec_ctx.cgroup();
+    super::cgroup::place_executor(&mut proc, cgroup.as_deref(), exec_ctx.oom_score_adj)?;
+    let _child_room = match &cgroup {
+        Some(cgroup) if !is_top_level => Some(
+            cgroup
+                .reserve_child()
+                .context("growing the run cgroup for a cross-line child")?,
+        ),
+        _ => None,
+    };
     let process = async {
-        // Spawn child process, then drop child-side FDs
-        let mut child = proc.spawn()?;
+        // Spawn child process, then drop child-side FDs; a failed cgroup join fails the spawn
+        let mut child = proc.spawn().context("spawning executor")?;
+        drop(proc);
         if is_top_level {
             exec_ctx.mark_spawned();
         }
@@ -2771,16 +2864,6 @@ async fn run_genvm_process(
         if is_top_level {
             let mut stored_child = exec_ctx.process_handle.lock().await;
             *stored_child = child.take();
-        }
-
-        if let RunResources::TopLevel {
-            permits,
-            modules_lock,
-        } = resources
-        {
-            exec_ctx
-                .all_permits
-                .store(Some(Box::new((permits, modules_lock))));
         }
 
         let out_limit = (capture == Capture::Bounded).then_some(OUTPUT_TAIL_LIMIT);

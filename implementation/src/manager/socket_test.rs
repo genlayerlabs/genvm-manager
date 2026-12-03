@@ -48,10 +48,12 @@ fn terminal_event(id: u64) -> run::Event {
 #[test]
 fn finished_event_encodes_consumed_result_as_bytes() {
     let expected = vec![0, 1, 2, 255];
-    let payload = EventPayload::Finished {
+    let payload = EventPayload::Finished(Box::new(FinishedPayload {
         genvm_id: run::GenVMId(1),
         host_genvm_id: None,
         cause: "exited".to_owned(),
+        reason: Some("cgroup_oom_kill".to_owned()),
+        memory_peak_bytes: Some(32 << 20),
         exit_code: Some(0),
         consumed_result: Some(expected.clone().into()),
         metrics: serde_json::Value::Null,
@@ -63,7 +65,7 @@ fn finished_event_encodes_consumed_result_as_bytes() {
             stderr: 0,
             genvm_log: 0,
         },
-    };
+    }));
 
     let encoded = calldata::encode_obj(&payload);
     let calldata::Value::Map(event) = calldata::decode_obj(&encoded).unwrap() else {
@@ -76,6 +78,44 @@ fn finished_event_encodes_consumed_result_as_bytes() {
         finished.get("consumed_result"),
         Some(&calldata::Value::Bytes(expected))
     );
+    assert_eq!(
+        finished.get("reason"),
+        Some(&calldata::Value::Str("cgroup_oom_kill".to_owned()))
+    );
+    assert_eq!(
+        finished.get("memory_peak_bytes"),
+        Some(&calldata::to_value(&(32u64 << 20)))
+    );
+}
+
+#[test]
+fn finished_omits_cgroup_fields_without_a_leaf() {
+    let payload = event_payload(run::Event::Finished {
+        genvm_id: run::GenVMId(1),
+        host_genvm_id: None,
+        cause: run::FinishCause::Exited,
+        reason: None,
+        memory_peak_bytes: None,
+        exit_code: Some(0),
+        consumed_result: None,
+        metrics: serde_json::Value::Null,
+        finished_at: jiff::Timestamp::now(),
+        version_major: 0,
+        version_minor: 4,
+        artifact_sizes: run::ArtifactSizes {
+            stdout: 0,
+            stderr: 0,
+            genvm_log: 0,
+        },
+    });
+    let calldata::Value::Map(event) = calldata::to_value(&payload) else {
+        panic!("expected event map");
+    };
+    let Some(calldata::Value::Map(finished)) = event.get("finished") else {
+        panic!("expected finished event");
+    };
+    assert_eq!(finished.get("reason"), None);
+    assert_eq!(finished.get("memory_peak_bytes"), None);
 }
 
 #[tokio::test]
@@ -429,6 +469,116 @@ fn run_ignores_the_keys_older_hosts_send() {
         calldata::to_value(&decode_run_payload(&legacy).unwrap()),
         expected
     );
+}
+
+#[test]
+fn run_decodes_an_optional_cgroup() {
+    use crate::manager::cgroup::{CgroupMode, CgroupRequest};
+
+    let absent = run_payload(|req| {
+        req.remove("cgroup");
+    });
+    assert_eq!(decode_run_payload(&absent).unwrap().cgroup, None);
+    let null = run_payload(|req| {
+        req.insert("cgroup".to_owned(), calldata::Value::Null);
+    });
+    assert_eq!(decode_run_payload(&null).unwrap().cgroup, None);
+
+    let with_cgroup = |fields: &[(&str, calldata::Value)]| {
+        run_payload(|req| {
+            let mut cgroup = calldata::Map::new();
+            for (key, value) in fields {
+                cgroup.insert((*key).to_owned(), value.clone());
+            }
+            req.insert("cgroup".to_owned(), calldata::Value::Map(cgroup));
+        })
+    };
+    let str = |s: &str| calldata::Value::Str(s.to_owned());
+
+    let full = with_cgroup(&[
+        ("path", str("/sys/fs/cgroup/genvm/misc")),
+        ("mode", str("leaf")),
+        ("margin", str("5/4")),
+    ]);
+    let expected = CgroupRequest {
+        path: "/sys/fs/cgroup/genvm/misc".to_owned(),
+        mode: CgroupMode::Leaf,
+        margin: Some("5/4".parse().unwrap()),
+        memory_max: None,
+    };
+    assert_eq!(
+        decode_run_payload(&full).unwrap().cgroup.as_ref(),
+        Some(&expected)
+    );
+    let exact = with_cgroup(&[
+        ("path", str("/sys/fs/cgroup/genvm/misc")),
+        ("mode", str("leaf")),
+        ("memory_max", calldata::to_value(&(256u64 << 20))),
+    ]);
+    let exact = decode_run_payload(&exact).unwrap().cgroup.unwrap();
+    assert_eq!((exact.margin, exact.memory_max), (None, Some(256 << 20)));
+    for value in [expected, exact] {
+        assert_eq!(
+            calldata::from_value::<CgroupRequest>(calldata::to_value(&value)).unwrap(),
+            value
+        );
+    }
+
+    let minimal = with_cgroup(&[
+        ("path", str("/sys/fs/cgroup/genvm/duty")),
+        ("mode", str("as_is")),
+    ]);
+    let cgroup = decode_run_payload(&minimal).unwrap().cgroup.unwrap();
+    assert_eq!(cgroup.mode, CgroupMode::AsIs);
+    assert_eq!((cgroup.margin, cgroup.memory_max), (None, None));
+
+    for invalid in [
+        with_cgroup(&[("path", str("/sys/fs/cgroup/x")), ("mode", str("none"))]),
+        with_cgroup(&[("mode", str("leaf"))]),
+        with_cgroup(&[
+            ("path", str("/sys/fs/cgroup/x")),
+            ("mode", str("leaf")),
+            ("margin", str("0")),
+        ]),
+        with_cgroup(&[
+            ("path", str("/sys/fs/cgroup/x")),
+            ("mode", str("leaf")),
+            ("margin", str("1.5")),
+        ]),
+        with_cgroup(&[
+            ("path", str("/sys/fs/cgroup/x")),
+            ("mode", str("as_is")),
+            ("priority", str("duty")),
+        ]),
+        // The score is a field of the run, not of its cgroup
+        with_cgroup(&[
+            ("path", str("/sys/fs/cgroup/x")),
+            ("mode", str("as_is")),
+            ("oom_score_adj", calldata::to_value(&-500i16)),
+        ]),
+    ] {
+        assert!(decode_run_payload(&invalid).is_err());
+    }
+}
+
+#[test]
+fn run_decodes_an_optional_oom_score_adj() {
+    let absent = run_payload(|req| {
+        req.remove("oom_score_adj");
+    });
+    assert_eq!(decode_run_payload(&absent).unwrap().oom_score_adj, None);
+    let null = run_payload(|req| {
+        req.insert("oom_score_adj".to_owned(), calldata::Value::Null);
+    });
+    assert_eq!(decode_run_payload(&null).unwrap().oom_score_adj, None);
+    let set = run_payload(|req| {
+        req.insert("oom_score_adj".to_owned(), calldata::to_value(&-500i16));
+    });
+    assert_eq!(decode_run_payload(&set).unwrap().oom_score_adj, Some(-500));
+    let too_wide = run_payload(|req| {
+        req.insert("oom_score_adj".to_owned(), calldata::to_value(&40000i32));
+    });
+    assert!(decode_run_payload(&too_wide).is_err());
 }
 
 #[test]

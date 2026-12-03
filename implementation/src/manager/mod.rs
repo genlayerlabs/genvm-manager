@@ -15,6 +15,7 @@ use axum::{
 
 use crate::common;
 
+mod cgroup;
 pub mod chainforks;
 mod check_install;
 pub mod execution_context;
@@ -42,10 +43,17 @@ pub struct Config {
     pub max_message_bytes: usize,
     #[serde(default = "default_allow_two_workers")]
     pub allow_two_workers: bool,
+    /// Memory of 1 executor process beyond what its run's permits cover; sizes a run's cgroup leaf.
+    #[serde(default = "default_executor_overhead_bytes")]
+    pub executor_overhead_bytes: u64,
 }
 
 fn default_allow_two_workers() -> bool {
     true
+}
+
+fn default_executor_overhead_bytes() -> u64 {
+    1 << 30
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -67,8 +75,9 @@ pub struct PermitsConfig {
     /// Total pool; null derives it from free memory.
     #[serde(default)]
     pub total: Option<usize>,
+    /// Permits handed out per gibibyte of free memory.
     #[serde(default = "default_permits_per_gib")]
-    pub per_gib: PermitsPerGig,
+    pub per_gib: PositiveRatio,
     #[serde(default = "default_permits_sync")]
     pub sync: usize,
     #[serde(default = "default_permits_nondet")]
@@ -86,22 +95,28 @@ impl Default for PermitsConfig {
     }
 }
 
-/// Permits handed out per gibibyte of free memory.
+/// A positive ratio, spelled `n` or `n/d`.
 ///
-/// A ratio rather than a float: `1/4` is exactly one permit per four gibibytes,
-/// and a config saying so must not depend on how a decimal rounds.
+/// A ratio rather than a float: `1/4` is exactly a quarter, and a value saying
+/// so must not depend on how a decimal rounds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PermitsPerGig(num_rational::Ratio<u64>);
+pub struct PositiveRatio(num_rational::Ratio<u64>);
 
-impl PermitsPerGig {
+impl PositiveRatio {
+    pub const ONE: Self = Self(num_rational::Ratio::new_raw(1, 1));
+
     /// Floors, so a pool is never wider than the memory backing it.
-    pub fn apply(self, gigabytes: usize) -> usize {
-        let scaled = gigabytes as u128 * *self.0.numer() as u128 / *self.0.denom() as u128;
-        scaled.min(usize::MAX as u128) as usize
+    pub fn apply(self, value: usize) -> usize {
+        self.apply_u128(value as u128).min(usize::MAX as u128) as usize
+    }
+
+    /// Floors; cannot overflow for any `u64` input.
+    pub fn apply_u128(self, value: u128) -> u128 {
+        value.saturating_mul(*self.0.numer() as u128) / *self.0.denom() as u128
     }
 }
 
-impl std::str::FromStr for PermitsPerGig {
+impl std::str::FromStr for PositiveRatio {
     type Err = anyhow::Error;
 
     fn from_str(s: &str) -> Result<Self> {
@@ -111,24 +126,48 @@ impl std::str::FromStr for PermitsPerGig {
         };
         let numer: u64 = numer
             .parse()
-            .with_context(|| format!("invalid permits per_gib numerator in {s:?}"))?;
+            .with_context(|| format!("invalid ratio numerator in {s:?}"))?;
         let denom: u64 = denom
             .parse()
-            .with_context(|| format!("invalid permits per_gib denominator in {s:?}"))?;
-        anyhow::ensure!(numer > 0, "permits per_gib must be positive, got {s:?}");
-        anyhow::ensure!(denom > 0, "permits per_gib must not divide by zero");
+            .with_context(|| format!("invalid ratio denominator in {s:?}"))?;
+        anyhow::ensure!(numer > 0, "a ratio must be positive, got {s:?}");
+        anyhow::ensure!(denom > 0, "a ratio must not divide by zero");
 
         Ok(Self(num_rational::Ratio::new(numer, denom)))
     }
 }
 
-impl std::fmt::Display for PermitsPerGig {
+impl<W: genlayer_calldata::Writer> genlayer_calldata::codec::Encode<W> for PositiveRatio {
+    type Error = W::Error;
+
+    fn encode(
+        &self,
+        enc: &mut genlayer_calldata::Encoder<W>,
+    ) -> std::result::Result<(), Self::Error> {
+        enc.push_str(&self.to_string())
+    }
+}
+
+impl genlayer_calldata::codec::Decode for PositiveRatio {
+    fn decode<D: genlayer_calldata::codec::Deserializer>(
+        deserializer: D,
+    ) -> std::result::Result<Self, genlayer_calldata::codec::DecodeError> {
+        use std::str::FromStr as _;
+
+        <String as genlayer_calldata::codec::Decode>::decode(deserializer).and_then(|s| {
+            Self::from_str(&s)
+                .map_err(|e| genlayer_calldata::codec::DecodeError::UserError(e.into()))
+        })
+    }
+}
+
+impl std::fmt::Display for PositiveRatio {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}/{}", self.0.numer(), self.0.denom())
     }
 }
 
-impl serde::Serialize for PermitsPerGig {
+impl serde::Serialize for PositiveRatio {
     fn serialize<S: serde::Serializer>(
         &self,
         serializer: S,
@@ -137,7 +176,7 @@ impl serde::Serialize for PermitsPerGig {
     }
 }
 
-impl<'de> serde::Deserialize<'de> for PermitsPerGig {
+impl<'de> serde::Deserialize<'de> for PositiveRatio {
     fn deserialize<D: serde::Deserializer<'de>>(
         deserializer: D,
     ) -> std::result::Result<Self, D::Error> {
@@ -159,8 +198,8 @@ impl<'de> serde::Deserialize<'de> for PermitsPerGig {
     }
 }
 
-fn default_permits_per_gib() -> PermitsPerGig {
-    PermitsPerGig(num_rational::Ratio::from_integer(1))
+fn default_permits_per_gib() -> PositiveRatio {
+    PositiveRatio::ONE
 }
 
 fn default_permits_sync() -> usize {

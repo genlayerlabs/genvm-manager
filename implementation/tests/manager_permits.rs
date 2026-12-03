@@ -1,6 +1,6 @@
-use genvm_modules::manager::{PermitsConfig, PermitsPerGig};
+use genvm_modules::manager::{PermitsConfig, PositiveRatio};
 
-fn per_gib(yaml: &str) -> PermitsPerGig {
+fn per_gib(yaml: &str) -> PositiveRatio {
     parse(&format!("per_gib: {yaml}")).per_gib
 }
 

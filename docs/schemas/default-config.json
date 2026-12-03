@@ -187,6 +187,12 @@
             "default": true,
             "description": "overlap deterministic execution with nondeterministic validation (v0.3+)"
           },
+          "executor_overhead_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 1073741824,
+            "description": "memory of 1 executor process beyond what its run's permits cover; sizes a request's `leaf` cgroup"
+          },
           "permits": {
             "type": ["object", "null"],
             "default": null,
