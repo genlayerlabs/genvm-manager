@@ -6,12 +6,12 @@ name: branch / post PR action panel
 #     immediately use the panel. For everyone else a write-role maintainer
 #     adds `ci-safe` by hand once the PR is vetted.
 #
-# pull_request_target gives a write-scoped token even for fork PRs; we only
-# call label/comment APIs and never check out or run PR code. The HTML
-# marker lets branch_pr_actions.yaml recognise the panel later.
+# A fork PR gets a read-only token, so it gets no panel: GitHub blocks
+# pull_request_target on public repositories by default. The HTML marker lets
+# branch_pr_actions.yaml recognise the panel later.
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main, 'v*-dev']
     # `edited` catches retargets; `synchronize` migrates panels already posted
     # by an older workflow revision without a repository-wide write sweep.
@@ -27,6 +27,7 @@ defaults:
 
 jobs:
   post:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

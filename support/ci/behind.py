@@ -14,7 +14,7 @@ The callers used to compute it separately, so they could disagree about the
 same PR. The measurement lives here
 once, in the two flavours the callers genuinely need:
 
-- `behind_by_api` for callers with no checkout (a `pull_request_target` sweep);
+- `behind_by_api` for callers with no checkout (the rebase-watch sweep);
 - `behind_by_git` for callers that already have the objects local.
 
 Both answer the same question with the same meaning: the number of commits
@@ -36,7 +36,7 @@ def behind_by_api(repo: str, base: str, head_sha: str, token: str | None = None)
 
 	Compares by sha rather than by `owner:branch`, so a fork PR resolves exactly
 	as a branch PR does — GitHub keeps every PR head in the base repo. Needs no
-	checkout, which is what lets a `pull_request_target` job call it.
+	checkout of the PR head.
 	"""
 	return json.loads(
 		gh_common.gh(
