@@ -22,8 +22,8 @@ the executor repo. A line whose gitlink is unchanged reports 0/0; use `.moved`
 to test that.
 
 Everything is read through the `gh` API, so no manager or submodule checkout is
-needed — this is safe to call from a `pull_request_target` workflow that never
-runs PR code. The manager repo is read with a manager-scoped token; the executor
+needed — this is safe to call from a workflow that holds secrets and never runs
+PR code. The manager repo is read with a manager-scoped token; the executor
 repo needs a token with access to it (the default GITHUB_TOKEN is manager-scoped
 and cannot reach another repo), exactly as tools/open_executor_prs.py does.
 

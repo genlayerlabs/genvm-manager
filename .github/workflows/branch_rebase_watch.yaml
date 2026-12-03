@@ -13,13 +13,15 @@ name: branch / not-rebased watch
 # Triggers:
 #   - push to a dev branch -> re-evaluate every open PR targeting it (this is
 #     the case nothing else covers);
-#   - pull_request_target on the PR itself -> clear the flag promptly after a
-#     rebase, and set it on a retarget (`edited` fires on a base change).
+#   - pull_request on the PR itself -> clear the flag promptly after a rebase,
+#     and set it on a retarget (`edited` fires on a base change).
 #
-# pull_request_target, not pull_request: posting a check-run and editing labels
-# needs a write-scoped token, which fork PRs do not get. Nothing here checks out
-# or runs PR code — the checkout is the base repo's tree, and the only inputs
-# are a PR number and a branch name.
+# Posting a check-run and editing labels needs a write-scoped token, which a
+# fork PR does not get, so a fork PR is only re-evaluated by the push sweep.
+# GitHub sends no pull_request event while a PR has merge conflicts, so such a
+# PR, or a fork PR, retargeted away from a dev branch keeps a stale flag until
+# someone removes it. GitHub blocks pull_request_target on public repositories
+# by default.
 
 on:
   push:
@@ -28,7 +30,7 @@ on:
   # `edited` event that retargets a flagged PR AWAY from a dev branch, and no
   # push sweep would ever see that PR again — its stale red flag would stick
   # forever. The tool decides what a non-dev base means (clear, never set).
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited]
 
 permissions:
@@ -50,6 +52,9 @@ defaults:
 
 jobs:
   watch:
+    if: >-
+      github.event_name == 'push'
+      || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
