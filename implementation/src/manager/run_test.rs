@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::atomic::AtomicUsize;
 
 fn test_ctx(retention: &str, permits: usize) -> Ctx {
     Ctx {
@@ -26,9 +27,22 @@ async fn test_app_ctx() -> sync::DArc<crate::manager::AppContext> {
 async fn test_app_ctx_with(
     default_network: serde_json::Value,
 ) -> sync::DArc<crate::manager::AppContext> {
+    test_app_ctx_with_manifest(
+        default_network,
+        "runner_forks: []\nexecutor_versions: {}\n",
+        test_ctx("5m", 2),
+    )
+    .await
+}
+
+async fn test_app_ctx_with_manifest(
+    default_network: serde_json::Value,
+    manifest: &str,
+    run_ctx: Ctx,
+) -> sync::DArc<crate::manager::AppContext> {
     let manifest_path =
         std::env::temp_dir().join(format!("genvm-run-test-{}.yaml", rand::random::<u128>()));
-    std::fs::write(&manifest_path, "runner_forks: []\nexecutor_versions: {}\n").unwrap();
+    std::fs::write(&manifest_path, manifest).unwrap();
     let config: sync::DArc<crate::manager::Config> = sync::DArc::new(
         serde_json::from_value(serde_json::json!({
             "threads": 1,
@@ -47,7 +61,7 @@ async fn test_app_ctx_with(
         mod_ctx: crate::manager::modules::Ctx::new(cancel.clone()),
         cancel,
         config,
-        run_ctx: test_ctx("5m", 2),
+        run_ctx,
         ver_ctx: ver_ctx.unwrap(),
     })
 }
@@ -119,8 +133,9 @@ fn fake_execution_with_host_id(
         cancel_requested: AtomicBool::new(false),
         cancel_notify: tokio::sync::Notify::new(),
         finish_cause: std::sync::Mutex::new(None),
-        all_permits: crossbeam::atomic::AtomicCell::new(None),
-        nested_runs: AtomicUsize::new(0),
+        run_permits: crossbeam::atomic::AtomicCell::new(None),
+        processes: std::sync::Mutex::new(RunProcesses::default()),
+        oom_score_adj: None,
         nested_runs_done: tokio::sync::Notify::new(),
         execution_context: tokio::sync::OnceCell::new(),
     });
@@ -137,6 +152,8 @@ fn fake_execution_with_host_id(
                 version_major: 0,
                 version_minor: 0,
                 cause: FinishCause::Exited,
+                reason: None,
+                memory_peak_bytes: None,
                 exit_code: Some(0),
             })
             .unwrap();
@@ -614,15 +631,19 @@ async fn nested_run_does_not_consume_parent_permit() {
     let ctx = test_ctx("5m", 1);
     let exec = fake_execution(GenVMId(1), None);
     let permit = ctx.permits.clone().acquire_owned().await.unwrap();
-    exec.all_permits.store(Some(Box::new(permit)));
+    exec.run_permits.store(Some(permit));
 
-    let registration = NestedRunRegistration::new(exec.clone());
+    let registration = NestedRunRegistration::new(exec.clone()).unwrap();
     assert_eq!(ctx.permits.available_permits(), 0);
     drop(registration);
     exec.wait_for_nested_runs().await;
+    assert!(
+        NestedRunRegistration::new(exec.clone()).is_none(),
+        "a late child could start after the parent finished"
+    );
     assert_eq!(ctx.permits.available_permits(), 0);
 
-    exec.all_permits.store(None);
+    exec.run_permits.store(None);
     assert_eq!(ctx.permits.available_permits(), 1);
 }
 
@@ -646,7 +667,7 @@ async fn nested_run_observes_cancel_and_deadline() {
 async fn parent_stream_close_stops_and_reaps_nested_run() {
     let exec = fake_execution(GenVMId(1), None);
     let stream = ManagerHostStreamState::default();
-    let registration = NestedRunRegistration::new(exec.clone());
+    let registration = NestedRunRegistration::new(exec.clone()).unwrap();
 
     stream.close();
     assert_eq!(
@@ -1263,6 +1284,8 @@ fn request_field_names() -> Vec<&'static str> {
             host_hello_data,
             hook_cross_contract_calls,
             network,
+            cgroup,
+            oom_score_adj,
         } = req;
     };
 
@@ -1293,6 +1316,8 @@ fn request_field_names() -> Vec<&'static str> {
         "host_hello_data",
         "hook_cross_contract_calls",
         "network",
+        "cgroup",
+        "oom_score_adj",
     ]
 }
 
@@ -1458,3 +1483,6 @@ async fn a_run_naming_no_network_fails_to_start_without_a_default() {
     let error = start_error(serde_json::Value::Null, Some("nowhere")).await;
     assert!(error.contains("unknown network `nowhere`"), "{error}");
 }
+
+#[path = "cgroup_test.rs"]
+mod cgroups;

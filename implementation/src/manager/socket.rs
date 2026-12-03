@@ -246,19 +246,26 @@ enum EventPayload {
         error: String,
     },
     #[calldata(rename = "finished")]
-    Finished {
-        genvm_id: run::GenVMId,
-        host_genvm_id: Option<String>,
-        cause: String,
-        exit_code: Option<i64>,
-        consumed_result: Option<bytes::Bytes>,
-        #[calldata(serialize_with = encode_json_value)]
-        metrics: serde_json::Value,
-        finished_at: String,
-        version_major: u32,
-        version_minor: u32,
-        artifact_sizes: ArtifactSizesPayload,
-    },
+    Finished(Box<FinishedPayload>),
+}
+
+#[derive(Encode)]
+struct FinishedPayload {
+    genvm_id: run::GenVMId,
+    host_genvm_id: Option<String>,
+    cause: String,
+    #[calldata(option_as_absence)]
+    reason: Option<String>,
+    #[calldata(option_as_absence)]
+    memory_peak_bytes: Option<u64>,
+    exit_code: Option<i64>,
+    consumed_result: Option<bytes::Bytes>,
+    #[calldata(serialize_with = encode_json_value)]
+    metrics: serde_json::Value,
+    finished_at: String,
+    version_major: u32,
+    version_minor: u32,
+    artifact_sizes: ArtifactSizesPayload,
 }
 
 #[derive(Encode)]
@@ -353,6 +360,8 @@ fn event_payload(event: run::Event) -> EventPayload {
             genvm_id,
             host_genvm_id,
             cause,
+            reason,
+            memory_peak_bytes,
             exit_code,
             consumed_result,
             metrics,
@@ -360,10 +369,12 @@ fn event_payload(event: run::Event) -> EventPayload {
             version_major,
             version_minor,
             artifact_sizes,
-        } => EventPayload::Finished {
+        } => EventPayload::Finished(Box::new(FinishedPayload {
             genvm_id,
             host_genvm_id,
             cause: cause.as_str().to_owned(),
+            reason: reason.map(str::to_owned),
+            memory_peak_bytes,
             exit_code,
             consumed_result: consumed_result.map(bytes::Bytes::from),
             metrics,
@@ -375,7 +386,7 @@ fn event_payload(event: run::Event) -> EventPayload {
                 stderr: artifact_sizes.stderr,
                 genvm_log: artifact_sizes.genvm_log,
             },
-        },
+        })),
     }
 }
 
