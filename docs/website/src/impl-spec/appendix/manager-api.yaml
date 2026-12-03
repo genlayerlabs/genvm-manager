@@ -1028,6 +1028,53 @@ components:
             has no `default_network`, fails the run with `failed_to_start` before an
             executor is spawned. A delegated call inherits its caller's network
           example: dev
+        cgroup:
+          type: object
+          nullable: true
+          default: null
+          additionalProperties: false
+          required: [path, mode]
+          description: |
+            Linux cgroup v2 placement for every executor of the run, cross-line
+            children included. Absent means none. Any failure to honor it fails the
+            run, with `failed_to_start` for the top-level executor and as an internal
+            error of the call for a child; so do a `memory_max` that is 0, missing
+            for `leaf` or present for `as_is`, and a manager not on Linux
+          properties:
+            path:
+              type: string
+              description: Absolute path of an existing cgroup v2 directory
+              example: /sys/fs/cgroup/genvm/duty
+            mode:
+              type: string
+              enum: [as_is, leaf]
+              description: |
+                `as_is` places executors into `path` and changes nothing there;
+                many runs may share it. `leaf` creates a child of `path` with
+                `memory.oom.group = 1` and `memory.max` = `memory_max`, and
+                removes it after the run. `path` must enable the memory controller
+                for its children
+            memory_max:
+              type: integer
+              minimum: 1
+              description: |
+                `memory.max` of a leaf in bytes, ceiled to a page; required with
+                `leaf`, refused with `as_is`. It covers every executor of the run,
+                cross-line children included, and never changes during the run
+              example: 268435456
+        oom_score_adj:
+          type: integer
+          nullable: true
+          default: null
+          minimum: -999
+          maximum: 1000
+          description: |
+            Linux `oom_score_adj` written by every executor of the run before exec,
+            cross-line children included, with or without `cgroup`; absent inherits
+            the manager's. -1000 fails the run, since it makes executors unkillable;
+            a value outside `i16` is a malformed frame.
+            Without `CAP_SYS_RESOURCE` a value below the inherited
+            `oom_score_adj_min` fails the run like a `cgroup` it cannot honor
         unsafe_overrides:
           type: object
           additionalProperties: false
