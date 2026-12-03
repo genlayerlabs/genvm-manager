@@ -34,6 +34,7 @@ import argparse
 import dataclasses
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -181,33 +182,49 @@ class Ctx:
 # path stays fast.
 #
 # Retrying is safe for an idempotent read (`gh api` GET, `gh pr list`) and for a
-# force-update guarded by its caller. It is NOT safe for a non-idempotent write,
-# because these markers are matched as substrings of the combined output and can
-# misread a request that in fact succeeded — so a caller that creates a PR or
-# posts a comment should pass `retry=False`. Not every such caller does yet
-# (`tools/pr_branches.py` still retries `pr create`); tightening the markers and
-# splitting reads from writes is tracked in GVM-328.
+# force-update guarded by its caller. It is NOT safe for a non-idempotent write
+# (creating a PR, posting a comment, creating a ref): a request that reached
+# GitHub may have taken effect even though the client saw a failure, so replaying
+# it duplicates or conflicts. Writes pass `retry=False`.
+#
+# A failure counts as transient only when `gh` exited non-zero AND one *line* of
+# stderr matches an anchored pattern below. Matching a substring of the combined
+# stdout+stderr was too loose: stdout may echo arbitrary payload (a comment body,
+# base64 content) and a bare `eof`/`timeout` appears inside ordinary words.
 _RETRY_ATTEMPTS = 4
 _RETRY_BACKOFF_S = 2.0
 
-_TRANSIENT_MARKERS = (
-	'unexpected end of json input',
-	'http 500',
-	'http 502',
-	'http 503',
-	'http 504',
-	'rate limit',
-	'timeout',
-	'timed out',
-	'connection reset',
-	'connection refused',
-	'eof',
+# Go's `*url.Error` as printed by gh: `Get "https://...": <cause>`.
+_NET_LINE = r'(?:get|post|patch|put|delete|head) "[^"]*": '
+
+_TRANSIENT_PATTERNS = tuple(
+	re.compile(p, re.IGNORECASE)
+	for p in (
+		# truncated/empty body from GitHub
+		r'^(?:gh: )?unexpected end of json input$',
+		# `gh: Server Error (HTTP 500)` / `HTTP 502: Bad Gateway (https://...)`
+		r'^gh: .*\(http (?:500|502|503|504)\)$',
+		r'^http (?:500|502|503|504)\b',
+		# rate limiting: `gh: API rate limit exceeded ... (HTTP 403)`
+		r'^gh: (?:api )?rate limit exceeded\b',
+		r'^gh: you have exceeded a secondary rate limit\b',
+		# network failures reported through url.Error
+		_NET_LINE + r'.*\b(?:connection reset by peer|connection refused|i/o timeout)$',
+		_NET_LINE + r'.*\bcontext deadline exceeded\b',
+		_NET_LINE + r'.*\bunexpected eof$',
+		_NET_LINE + r'.*\btls handshake timeout$',
+	)
 )
 
 
 def _is_transient(r: subprocess.CompletedProcess) -> bool:
-	blob = f'{r.stdout}\n{r.stderr}'.lower()
-	return any(marker in blob for marker in _TRANSIENT_MARKERS)
+	if r.returncode == 0:
+		return False
+	return any(
+		pat.search(line.strip())
+		for line in (r.stderr or '').splitlines()
+		for pat in _TRANSIENT_PATTERNS
+	)
 
 
 def gh(
@@ -216,7 +233,7 @@ def gh(
 	"""
 	`gh` with `GH_TOKEN` bound to `token`, or ambient auth when `token` is None.
 
-	Retries transient failures (see `_TRANSIENT_MARKERS`) a few times with linear
+	Retries transient failures (see `_TRANSIENT_PATTERNS`) a few times with linear
 	backoff; a terminal failure is returned as-is (or raised, when `check`),
 	exactly as a single `subprocess.run(check=...)` would.
 

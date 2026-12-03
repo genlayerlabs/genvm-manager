@@ -27,9 +27,13 @@ def force_push_head(repo: str, branch: str, sha: str, token: str | None) -> str:
 		'force=true',
 		token=token,
 		check=False,
+		retry=False,
 	)
 	if updated.returncode == 0:
 		return 'updated'
+	# No retry on the create: if the request took effect but the client saw a
+	# failure, a replay would 422 ("ref already exists") — so check the outcome
+	# instead of repeating the write.
 	created = pr_branches_info.gh(
 		'api',
 		'--method',
@@ -41,8 +45,21 @@ def force_push_head(repo: str, branch: str, sha: str, token: str | None) -> str:
 		f'sha={sha}',
 		token=token,
 		check=False,
+		retry=False,
 	)
 	if created.returncode == 0:
+		return 'created'
+	# The create may have succeeded despite the reported failure (or a concurrent
+	# run created it): the branch already at the intended sha is the goal state.
+	current = pr_branches_info.gh(
+		'api',
+		f'repos/{repo}/git/ref/heads/{branch}',
+		'--jq',
+		'.object.sha',
+		token=token,
+		check=False,
+	)
+	if current.returncode == 0 and current.stdout.strip() == sha:
 		return 'created'
 	raise SystemExit(
 		f'could not push {branch} -> {sha} in {repo} '
@@ -82,6 +99,7 @@ def open_pr(
 		body,
 		token=token,
 		check=False,
+		retry=False,  # non-idempotent: a replay could open a duplicate PR
 	)
 	if r.returncode != 0:
 		url = pr_branches_info.existing_pr(repo, head, base, token)
