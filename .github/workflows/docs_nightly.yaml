@@ -9,7 +9,7 @@ name: docs / deploy
 # GitHub only schedules workflows from the DEFAULT branch, so this file has to
 # reach it before the cron fires — merging it into a dev branch is not enough.
 #
-# Needs the `DOCS_DEPLOY_KEY` secret: a deploy key with write access to
+# Needs the `DOCS_DEPLOY_KEY` secret of the `docs-deploy` environment: a deploy key with write access to
 # genlayerlabs/sdk.genlayer.com. Pushing there triggers that repo's own
 # deploy-pages workflow, which is what actually publishes and purges the CDN.
 
@@ -49,6 +49,7 @@ defaults:
 
 jobs:
   deploy:
+    environment: docs-deploy
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

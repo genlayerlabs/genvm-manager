@@ -29,3 +29,18 @@ cd support/tools/genvm-tool
 env_dir="$(nix build --no-link --print-out-paths path:.)"
 PYTHONPATH="$PWD" "$env_dir/bin/pytest" unit_tests/
 ```
+
+## Type Checking
+
+Pyright, in standard mode, checks `support/ci`, `support/tools/genvm-tool` and
+`tests/runner` as a pre-commit hook, so CI runs it too. `pyrightconfig.json`
+holds the scope and the import roots; the dev shell's `pyright` is a wrapper
+that brings the genvm-tool dependencies and pytest. Run it from the repository
+root:
+
+```bash
+pyright
+```
+
+Every suppression is a `# pyright: ignore[<rule>]` with a reason; `# type: ignore`
+is disabled

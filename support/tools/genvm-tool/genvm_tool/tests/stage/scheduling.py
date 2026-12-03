@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import typing
-from types import SimpleNamespace
+from argparse import Namespace
 
 import genvm_tool.tests
 from genvm_tool.tests import SharedContext
@@ -32,7 +32,7 @@ type Action = StartCases | AwaitAllCases | StartService | StopService
 
 class Env(typing.NamedTuple):
 	actions: list[Action]
-	args: SimpleNamespace
+	args: Namespace
 
 
 def _service_closure(service: Service) -> set[Service]:
@@ -187,7 +187,7 @@ def _test_dependency_names(
 	return memo[case.description.name]
 
 
-def run(shared: SharedContext, collection_env: CollectionEnv) -> Env:
+def run(shared: SharedContext | None, collection_env: CollectionEnv) -> Env:
 	next_id = 1
 	actions: list[Action] = []
 

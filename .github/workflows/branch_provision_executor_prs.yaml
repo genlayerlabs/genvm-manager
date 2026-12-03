@@ -6,11 +6,9 @@ name: branch / provision executor mirror PRs
 # `pr/<line>/<head>` to the pinned gitlink commit and open (or reuse) its PR into
 # `<line>-dev`. See `support/ci/run.sh tool pr-branches provision`.
 #
-# The provision scripts are checked out from the PR head, so a PR iterating on
-# them runs its own version — which means this job runs PR-authored code WITH the
-# executor write PAT (GENVM_EXECUTOR_PR_TOKEN) in scope. It is gated on the
-# `ci-safe` label: a guard step verifies it via the plain GITHUB_TOKEN before
-# any PR code runs and fails otherwise.
+# The executor write PAT (GENVM_EXECUTOR_PR_TOKEN) is in scope, so the scripts
+# come from the dispatched ref, never the PR head: they read the PR only through
+# the API. The `ci-safe` label decides which PRs may be provisioned at all.
 
 on:
   workflow_dispatch:
@@ -35,12 +33,10 @@ defaults:
 
 jobs:
   provision:
+    environment: executor-prs
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      # Gate: this job checks out and runs the PR's scripts with the executor
-      # write PAT in scope, so refuse unless the PR is `ci-safe`. Uses the plain
-      # GITHUB_TOKEN and runs BEFORE any PR code is fetched.
       - name: Require ci-safe label
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -51,16 +47,13 @@ jobs:
           # pipeline would read as "no ci-safe label" and refuse a valid run.
           names="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" --jq '.[].name')"
           if ! grep -qxF 'ci-safe' <<<"$names"; then
-            echo "::error::PR #$PR_NUMBER lacks the 'ci-safe' label; refusing to provision (this job runs PR code with the executor token)."
+            echo "::error::PR #$PR_NUMBER lacks the 'ci-safe' label; refusing to provision."
             exit 1
           fi
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: refs/pull/${{ inputs.pr }}/head
-          # Provisioning goes through the executor token via `gh`, never `git
-          # push`, so don't leave the checkout credential in .git/config where
-          # the PR code this job runs could read it.
+          # Provisioning pushes through the executor token via `gh`, never `git push`
           persist-credentials: false
 
       - name: Provision executor mirror PRs

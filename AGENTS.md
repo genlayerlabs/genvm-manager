@@ -43,6 +43,7 @@ a task has a how-to, a design question has an explanation
 - [write-a-script.md](docs/contributing/howto/extending/write-a-script.md) — conventions for helper scripts and pre-commit hooks
 
 ## Howto/Releasing
+- [promote.md](docs/contributing/howto/releasing/promote.md) — RCs, promoting `v<X>-dev` to `v<X>`, credential environments
 - [release-build.md](docs/contributing/howto/releasing/release-build.md) — nix packages, platforms, release assets
 - [versioning.md](docs/contributing/howto/releasing/versioning.md) — release trains, `.genvm-monorepo-root`, version tools
 

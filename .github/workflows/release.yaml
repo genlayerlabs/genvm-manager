@@ -24,7 +24,7 @@ on:
       version_override:
         type: string
         required: false
-        description: "Override release tag and embedded version (e.g., v1.2.3). Defaults to `version` from .genvm-monorepo-root"
+        description: "RC tag and embedded version to publish instead of `version` from .genvm-monorepo-root (e.g., v0.6.1-rc2); same train, from v<X>-dev only"
       bypass_blocking_advisories:
         type: boolean
         default: false
@@ -48,14 +48,19 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Ensure tag is free
+      - name: Ensure this ref may publish the tag and it is free
         env:
           VERSION_OVERRIDE: ${{ inputs.version_override }}
         run: |
           set -euo pipefail
-          tag="${VERSION_OVERRIDE:-$(jq -r .version .genvm-monorepo-root)}"
+          tag="$(./support/ci/run.sh tool release-tag --ref "$GITHUB_REF_NAME" --ref-type "$GITHUB_REF_TYPE" --override "$VERSION_OVERRIDE")"
           if git ls-remote --exit-code origin "refs/tags/$tag" > /dev/null; then
             echo "::error::tag $tag already exists on origin"
+            exit 1
+          fi
+          final="${tag%%-*}"
+          if [ "$final" != "$tag" ] && git ls-remote --exit-code origin "refs/tags/$final" > /dev/null; then
+            echo "::error::$final is already released, so $tag would come after its final"
             exit 1
           fi
           echo "tag $tag is free"
@@ -82,6 +87,8 @@ jobs:
 
   release-publish:
     needs: [build-and-test]
+    # Its reviewers approve each tag after the build and tests are green
+    environment: publish
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -149,13 +156,22 @@ jobs:
         with:
           subject-path: release-assets/*
 
+      # The tag ruleset admits only deploy keys, so only this job can tag a release
       - name: Tag the release
         env:
           TAG: ${{ needs.build-and-test.outputs.tag }}
+          TAG_DEPLOY_KEY: ${{ secrets.GENVM_CI_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          key="${RUNNER_TEMP}/tag_push_key"
+          set +x
+          printf '%s\n' "$TAG_DEPLOY_KEY" > "$key"
+          set -x
+          chmod 600 "$key"
           git tag "$TAG"
-          git push origin "$TAG"
+          GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+            git push "git@github.com:${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
+          rm -f "$key"
 
       - name: Create Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2

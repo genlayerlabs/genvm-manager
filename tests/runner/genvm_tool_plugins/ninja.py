@@ -219,6 +219,7 @@ class Ninja:
 		self.all_clippy_fix: list[str] = []
 		self.rust_target = ''
 		self.rust_target_dir = build_dir  # set by main
+		self.codegen_deps: list[Path] = []  # set by the codegen command
 		build_dir.mkdir(parents=True, exist_ok=True)
 
 	def _resolve_path(self, value: Path) -> str:
@@ -288,7 +289,7 @@ class Ninja:
 		"""
 		b = self.build('codegen', out)
 		b.add_dependency(data)
-		b.add_implicit_dependency(getattr(self, 'codegen_deps', []))
+		b.add_implicit_dependency(self.codegen_deps)
 		b.var('lang', lang)
 		# `var` shell-quotes its value, so an empty one would become a literal ''
 		# argument on every codegen edge.

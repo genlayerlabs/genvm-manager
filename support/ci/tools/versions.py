@@ -243,4 +243,56 @@ class CheckVersions(ci_lib.Tool):
 		return self.sync()
 
 
-COMMANDS = [BranchVersions(), CheckVersions()]
+_NUMBER = r'(0|[1-9]\d*)'
+RELEASE_VERSION = re.compile(rf'v{_NUMBER}\.{_NUMBER}\.{_NUMBER}(-rc{_NUMBER})?')
+
+
+class ReleaseTag(ci_lib.Tool):
+	"""
+	Print the tag a release run publishes, or fail if this ref may not publish it.
+
+	A final tag is the file's `version` and comes from `v<X>`; only an RC of the
+	same train may be overridden, and RCs come from `v<X>-dev`.
+	"""
+
+	def name(self) -> str:
+		return 'release-tag'
+
+	def add_to(self, parser: argparse.ArgumentParser) -> None:
+		parser.add_argument('--ref', required=True, help='branch the release runs from')
+		parser.add_argument('--ref-type', required=True, choices=['branch', 'tag'])
+		parser.add_argument('--override', default='', help='RC tag to publish instead')
+
+	def check(self, ref: str, ref_type: str, override: str) -> str:
+		version = load_root_conf()['version']
+		tag = override or version
+		for value in (version, tag):
+			if not RELEASE_VERSION.fullmatch(value):
+				raise ValueError(f'`{value}` is not a release version `v<X>.<Y>.<Z>[-rc<N>]`')
+		train = major_minor(version)
+		is_rc = '-' in tag
+		if override and override != version:
+			if not is_rc:
+				raise ValueError(f'only an RC may override `version` ({version}), got {tag}')
+			if major_minor(tag) != train:
+				raise ValueError(f'an override must be of the same train v{train}, got {tag}')
+		branch = f'v{train}-dev' if is_rc else f'v{train}'
+		if ref_type != 'branch' or ref != branch:
+			kind = 'an RC' if is_rc else 'a final release'
+			raise ValueError(
+				f'{tag} is {kind}: publish it from branch {branch}, not {ref_type} {ref}'
+			)
+		return tag
+
+	def handler(self, args: argparse.Namespace) -> int:
+		try:
+			tag = self.check(args.ref, args.ref_type, args.override)
+		except ValueError as error:
+			# stderr: callers capture stdout as the tag
+			print(f'::error::{error}', file=sys.stderr)
+			return 1
+		print(tag)
+		return 0
+
+
+COMMANDS = [BranchVersions(), CheckVersions(), ReleaseTag()]
