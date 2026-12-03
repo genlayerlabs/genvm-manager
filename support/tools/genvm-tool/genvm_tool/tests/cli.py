@@ -4,6 +4,7 @@
 
 import argparse
 import asyncio
+import itertools
 import os
 import signal
 import sys
@@ -124,11 +125,13 @@ def _show_execution_plan(
 	# Find batches that are immediately awaited (start followed by await with nothing in between)
 	actions = scheduling_env.actions
 	immediate_await_batches: set[int] = set()
-	for i, action in enumerate(actions):
-		if isinstance(action, StartCases):
-			if i + 1 < len(actions) and isinstance(actions[i + 1], AwaitAllCases):
-				if actions[i + 1].id == action.id:
-					immediate_await_batches.add(action.id)
+	for action, following in itertools.pairwise(actions):
+		if (
+			isinstance(action, StartCases)
+			and isinstance(following, AwaitAllCases)
+			and following.id == action.id
+		):
+			immediate_await_batches.add(action.id)
 
 	def _case_info(case: genvm_tool.tests.test.Case) -> str | dict:
 		info: dict[str, typing.Any] = {}
@@ -235,7 +238,7 @@ def _write_junit_xml(
 			'name': record.name,
 			'time': f'{record.elapsed_seconds:.3f}',
 		}
-		testcase = ET.SubElement(testsuite, 'testcase', **attrs)
+		testcase = ET.SubElement(testsuite, 'testcase', attrs)
 		if not record.passed:
 			failures += 1
 			failure = ET.SubElement(testcase, 'failure', message='Test failed')

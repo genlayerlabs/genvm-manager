@@ -1,7 +1,7 @@
 """A service that never comes up must not wedge the run."""
 
+import argparse
 import asyncio
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -76,6 +76,7 @@ def test_a_wedged_probe_cannot_outlive_the_deadline():
 	class _WedgedProbe(_Handle):
 		async def healthy(self) -> bool:
 			await asyncio.Event().wait()
+			raise AssertionError('the event is never set')
 
 	handle = _WedgedProbe()
 	with pytest.raises(RuntimeError, match='not healthy within'):
@@ -113,7 +114,7 @@ def test_startup_failure_fails_dependents_and_continues(tmp_path, failure):
 		cases.append(case)
 	shared = SharedContext(tmp_path, logger=Mock(), printer=Mock(), watchdog=Mock())
 	plan = scheduling.run(
-		shared, collection.Env(cases=cases, args=SimpleNamespace(max_concurrent=2))
+		shared, collection.Env(cases=cases, args=argparse.Namespace(max_concurrent=2))
 	)
 	result = asyncio.run(asyncio.wait_for(execution.run(shared, plan), timeout=5))
 	assert set(result.failed) == {'direct-1', 'direct-2', 'transitive'}
@@ -122,6 +123,7 @@ def test_startup_failure_fails_dependents_and_continues(tmp_path, failure):
 	for record in result.results:
 		if record.name != 'unrelated':
 			assert not record.passed
+			assert record.failure_message is not None
 			assert 'Service failed failed:' in record.failure_message
 	for case in cases[:3]:
 		case.into_steps.assert_not_called()

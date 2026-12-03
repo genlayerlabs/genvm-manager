@@ -625,15 +625,17 @@ class ConsumedResult:
 		if raw is None:
 			# The manager never attempted to report a result at all.
 			return cls.internal_error('no_result')
-		empty = False
 		try:
 			as_bytes = bytes(raw)
-			empty = not as_bytes
-			if not empty:
-				result_kind = host_fns.ResultCode(as_bytes[0])
-				if result_kind == host_fns.ResultCode.FATAL_VM_ERROR:
-					raise ValueError('fatal_vm_error crossed the top-level result boundary')
-				decoded = gvm_calldata.decode(as_bytes[1:])
+			if not as_bytes:
+				# Distinct from `None`: the manager did send a `consumed_result`,
+				# but it carries no `ResultCode` byte to read. Still "no usable
+				# result data" from the caller's point of view.
+				return cls.internal_error('empty_result')
+			result_kind = host_fns.ResultCode(as_bytes[0])
+			if result_kind == host_fns.ResultCode.FATAL_VM_ERROR:
+				raise ValueError('fatal_vm_error crossed the top-level result boundary')
+			decoded = gvm_calldata.decode(as_bytes[1:])
 		except Exception as exc:
 			# Unreadable bytes are a protocol violation rather than a result, so
 			# raise instead of returning an `internal_error(...)` value that a
@@ -641,22 +643,19 @@ class ConsumedResult:
 			raise ConsumedResultDecodeError(
 				f'malformed consumed_result ({raw!r:.80}): {exc}'
 			) from exc
-		if empty:
-			# Distinct from `None`: the manager did send a `consumed_result`,
-			# but it carries no `ResultCode` byte to read. Still "no usable
-			# result data" from the caller's point of view.
-			return cls.internal_error('empty_result')
 		if not isinstance(decoded, dict):
 			return cls.internal_error('result is not a mapping')
+		# the manager is trusted to send well-typed fields
+		fields: dict[str, typing.Any] = decoded
 		return cls(
-			execution_hash=decoded.get('execution_hash', b''),
+			execution_hash=fields.get('execution_hash', b''),
 			result_kind=result_kind,
-			result_data=decoded.get('data'),
-			result_fingerprint=decoded.get('fingerprint'),
-			result_storage_deltas=decoded.get('storage_deltas', []),
-			result_emissions=decoded.get('emissions', []),
-			result_leader_public_data=decoded.get('leader_public_data', b''),
-			data_fees_remaining=decoded.get('data_fees_remaining', {}),
+			result_data=fields.get('data'),
+			result_fingerprint=fields.get('fingerprint'),
+			result_storage_deltas=fields.get('storage_deltas', []),
+			result_emissions=fields.get('emissions', []),
+			result_leader_public_data=fields.get('leader_public_data', b''),
+			data_fees_remaining=fields.get('data_fees_remaining', {}),
 		)
 
 
@@ -1509,22 +1508,24 @@ async def run_genvm(
 			terminal_task.cancel()
 			with contextlib.suppress(BaseException):
 				await terminal_task
-		if genvm_id is not None and terminal_received:
-			# ack only releases the manager's retention of a run that already
-			# produced its result and artifacts. Letting it fail out of here
-			# would turn a finished execution into an attempt error and send
-			# the caller back through the retry loop to run the contract again.
-			try:
-				await client.ack(boot_id, genvm_id)
-			except Exception as exc:
-				logger.warning(
-					'failed to ack a finished genvm run',
-					genvm_id=genvm_id,
-					error=str(exc),
-				)
-		elif genvm_id is not None:
-			with contextlib.suppress(BaseException):
-				await client.cancel(boot_id, genvm_id)
+		if genvm_id is not None:
+			assert boot_id is not None
+			if terminal_received:
+				# ack only releases the manager's retention of a run that already
+				# produced its result and artifacts. Letting it fail out of here
+				# would turn a finished execution into an attempt error and send
+				# the caller back through the retry loop to run the contract again.
+				try:
+					await client.ack(boot_id, genvm_id)
+				except Exception as exc:
+					logger.warning(
+						'failed to ack a finished genvm run',
+						genvm_id=genvm_id,
+						error=str(exc),
+					)
+			else:
+				with contextlib.suppress(BaseException):
+					await client.cancel(boot_id, genvm_id)
 		if not cancellation_event.is_set():
 			cancellation_event.set()
 		if not host_task.done():

@@ -204,32 +204,26 @@ def _emit_ci_error_annotation(jsonnet_path: Path, reason: str) -> None:
 	sys.stdout.flush()
 
 
-def _make_log_adapter(formatter: genvm_tool.tests.Formatter) -> 'origin_logger.Logger':
-	class _FormatterLoggerAdapter(origin_logger.Logger):
-		"""Adapts genvm_tool.formatter.Formatter to base_host.Logger interface."""
+class _FormatterLoggerAdapter(origin_logger.Logger):
+	"""Adapts genvm_tool.formatter.Formatter to base_host.Logger interface."""
 
-		saved_logs: list[_SavedLog]
+	saved_logs: list[_SavedLog]
 
-		def __init__(self, formatter: genvm_tool.tests.Formatter):
-			self._formatter = formatter
+	def __init__(self, formatter: genvm_tool.tests.Formatter):
+		self._formatter = formatter
 
-			self.saved_logs = []
+		self.saved_logs = []
 
-		def log(self, level: str, msg: str, **kwargs) -> None:
-			fmt_level = genvm_tool.tests.Formatter.Level.from_str(level)
-			self._formatter.log(fmt_level, msg, **kwargs)
-			self.saved_logs.append(
-				{
-					'level': level,
-					'msg': msg,
-					'kwargs': kwargs,
-				}
-			)
-
-	global make_adapter
-	make_adapter = _FormatterLoggerAdapter
-
-	return make_adapter(formatter)
+	def log(self, level: str, msg: str, **kwargs) -> None:
+		fmt_level = genvm_tool.tests.Formatter.Level.from_str(level)
+		self._formatter.log(fmt_level, msg, **kwargs)
+		self.saved_logs.append(
+			{
+				'level': level,
+				'msg': msg,
+				'kwargs': kwargs,
+			}
+		)
 
 
 def _unfold_conf(x: typing.Any, vars: dict[str, str]) -> typing.Any:
@@ -282,8 +276,8 @@ _TOP_LEVEL_METADATA_KEYS = frozenset({'entry', 'tags', 'debug_mode'})
 # Ordered as in `genvm_common::DebugMode`; each level adds to the previous one.
 # `unsafe` is what every case has always run with: contracts name their runner
 # as `py-genlayer:test`, and that alias only resolves from `unsafe` up.
-_DEBUG_MODES = ('disabled', 'safe', 'safe-unbounded', 'unsafe', 'unsafe-tracing')
-_DEBUG_MODE_DEFAULT = 'unsafe'
+_DEBUG_MODES = typing.get_args(base_host.DebugMode)
+_DEBUG_MODE_DEFAULT: base_host.DebugMode = 'unsafe'
 _PHASE_TAG_BY_MODE = {
 	'l': 'phase-leader',
 	'v': 'phase-validator',
@@ -323,7 +317,7 @@ class IntegrationSingleCase(genvm_tool.tests.test.Case):
 	total_steps: int
 	tmp_dir: Path
 	max_attempts: int
-	debug_mode: str = _DEBUG_MODE_DEFAULT
+	debug_mode: base_host.DebugMode = _DEBUG_MODE_DEFAULT
 	save_hashes: bool = True
 	is_benchmark: bool = False
 	ci: bool = False
@@ -519,7 +513,7 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 		self._total_steps = case.total_steps
 		self._tmp_dir = case.tmp_dir
 		self._max_attempts = case.max_attempts
-		self._debug_mode = case.debug_mode
+		self._debug_mode: base_host.DebugMode = case.debug_mode
 		self._save_hashes = case.save_hashes
 		self._ci = case.ci
 
@@ -533,7 +527,7 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 		jsonnet_path = self._test_case.jsonnet_path
 
 		for attempt in range(self._max_attempts):
-			sub_logger = _make_log_adapter(local_ctx.shared.logger)
+			sub_logger = _FormatterLoggerAdapter(local_ctx.shared.logger)
 			result = await self._run_single_step(empty_storage, sub_logger)
 			if result['passed']:
 				return genvm_tool.tests.test.Result(
@@ -797,9 +791,11 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 				if self._test_case.executor_major >= 3:
 					for index, allocation in enumerate(default_message_fee_allocation[1:], 1):
 						allocation = allocation.copy()
+						fee_params = allocation['fee_params']
+						assert 'Internal' in fee_params
 						allocation['fee_params'] = {
 							'Internal': {
-								**allocation['fee_params']['Internal'],
+								**fee_params['Internal'],
 								'max_price_gen_per_time_unit': 1,
 							}
 						}
@@ -875,6 +871,7 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 						f'nondet disagreement: {mock_host.nondet_disagreement_call_no}\n'
 					)
 
+				assert mock_host.storage is not None
 				for k, v in res.result_storage_deltas:
 					assert len(k) == 36
 					index = int.from_bytes(k[32:], byteorder='big')
@@ -932,7 +929,9 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 
 		messages_content = []
 		for em in res.result_emissions:
-			messages_content.append(gvm_calldata.to_str(em))
+			messages_content.append(
+				gvm_calldata.to_str(typing.cast(gvm_calldata.Encodable, em))
+			)
 			messages_content.append('\n')
 
 		# The executor's own execution hash, i.e. the value consensus actually
@@ -1328,7 +1327,7 @@ def integration_test_single_executor(
 
 	import _jsonnet
 
-	globals()['_jsonnet'] = _jsonnet  # type: ignore
+	globals()['_jsonnet'] = _jsonnet
 
 	import genvm_tool.common
 
@@ -1380,7 +1379,7 @@ def integration_test_directory(
 	"""Collect one Jsonnet suite with the standard integration machinery."""
 	import _jsonnet
 
-	globals()['_jsonnet'] = _jsonnet  # type: ignore
+	globals()['_jsonnet'] = _jsonnet
 
 	glob_start = time.monotonic()
 	jsonnet_files = list(
@@ -1566,12 +1565,9 @@ def _single_integration_test(
 		step_name = step_names[tree_path]
 		is_benchmark = single_conf.get('benchmark', False)
 		mode = single_conf.get('mode')
-		try:
-			phase_tag = _PHASE_TAG_BY_MODE[mode]
-		except (KeyError, TypeError):
-			raise ValueError(
-				f'{jsonnet_file}: step {tree_path}: unexpected mode {mode!r}'
-			) from None
+		phase_tag = _PHASE_TAG_BY_MODE.get(mode) if isinstance(mode, str) else None
+		if phase_tag is None:
+			raise ValueError(f'{jsonnet_file}: step {tree_path}: unexpected mode {mode!r}')
 
 		if depends_on_tree_path is None:
 			deps = frozenset([prepare_name])

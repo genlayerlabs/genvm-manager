@@ -218,10 +218,8 @@ def _suggest(detached: bool, staged: bool, unstaged: bool, origin_kind: str) -> 
 	}.get(origin_kind, 'fetch (cannot compare with origin)')
 
 
-def _suggested_push_command(repo: common.Repo, branch: str, ready: bool) -> str | None:
+def _suggested_push_command(repo: common.Repo, branch: str) -> str:
 	"""A copy-pasteable shell command for pushing the current branch."""
-	if not ready or not branch:
-		return None
 	return f'cd {shlex.quote(str(repo.path))} && git push origin {shlex.quote(branch)}'
 
 
@@ -314,7 +312,7 @@ def main(ctx: common.Context, args) -> int:
 		fields['action'] = _suggest(detached, row['staged'], row['unstaged'], kind)
 		fields['ready'] = 'yes' if ready else 'NO'
 		if ready:
-			push_commands.append(_suggested_push_command(repo, branch, ready))
+			push_commands.append(_suggested_push_command(repo, branch))
 		all_ready = all_ready and ready
 		ctx.printer.put(repo.name, **fields)
 

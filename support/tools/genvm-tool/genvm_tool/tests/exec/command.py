@@ -75,13 +75,15 @@ async def _connect_reader(fd):
 	return reader, transport
 
 
-async def _read_whole(reader, transport, *, duplicate_to: io.BytesIO | None) -> bytes:
+async def _read_whole(
+	reader, transport, *, duplicate_to: io.BufferedWriter | None
+) -> bytes:
 	put_to = bytearray()
 	try:
 		while True:
 			read = await reader.read(4096)
 			if read is None or len(read) == 0:
-				return put_to
+				return bytes(put_to)
 			if duplicate_to is not None:
 				duplicate_to.write(read)
 				if b'\n' in read:
