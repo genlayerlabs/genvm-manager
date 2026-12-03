@@ -4,6 +4,7 @@ from pathlib import Path
 
 _path = Path(__file__).resolve().parents[3] / 'docs' / 'website' / 'catalog.py'
 _spec = importlib.util.spec_from_file_location('catalog', _path)
+assert _spec is not None and _spec.loader is not None
 catalog = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(catalog)
 

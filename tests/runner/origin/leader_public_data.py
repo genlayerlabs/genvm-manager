@@ -15,14 +15,15 @@ class LeaderPublicData:
 	@classmethod
 	def decode(cls, encoded: collections.abc.Buffer) -> Self:
 		decoded = gvm_calldata.decode(bytes(encoded))
-		if (
-			not isinstance(decoded, dict)
-			or decoded.keys() != {'nd_outs'}
-			or not isinstance(decoded['nd_outs'], list)
-			or any(not isinstance(output, bytes) for output in decoded['nd_outs'])
-		):
+		if not isinstance(decoded, dict) or decoded.keys() != {'nd_outs'}:
 			raise ValueError('invalid leader public data')
-		return cls(decoded['nd_outs'])
+		outputs = decoded['nd_outs']
+		if not isinstance(outputs, list):
+			raise ValueError('invalid leader public data')
+		nd_outs = [output for output in outputs if isinstance(output, bytes)]
+		if len(nd_outs) != len(outputs):
+			raise ValueError('invalid leader public data')
+		return cls(nd_outs)
 
 
 def encode(value: LeaderPublicData) -> bytes:

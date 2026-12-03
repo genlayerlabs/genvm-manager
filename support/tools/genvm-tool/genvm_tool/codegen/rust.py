@@ -70,10 +70,11 @@ def _enum(e: Enum) -> str:
 	buf.append('\n')
 	buf.append(f'impl {name} {{\n')
 	vals = list(e.values.values())
+	ints = [v for v in vals if isinstance(v, int)]
 	if (
 		e.repr != 'str'
-		and all(isinstance(v, int) for v in vals)
-		and sorted(vals) == list(range(len(vals)))
+		and len(ints) == len(vals)
+		and sorted(ints) == list(range(len(vals)))
 	):
 		buf.append(f'    pub const SIZE: usize = {len(vals)};\n')
 	buf.append(f'    pub fn value(self) -> {_rust_repr(e.repr)} {{\n')
@@ -148,6 +149,7 @@ def _emit_struct(node: TrieNode, root_name: str, buf: list[str]) -> None:
 
 
 def _emit_param(node: TrieNode, root_name: str, buf: list[str]) -> None:
+	assert node.param is not None
 	param_type, parts = node.param
 	fmt_str = ' '.join(parts) + ' {v}'
 	buf.append(f'pub struct {node.suffix};\n\n')

@@ -253,7 +253,7 @@ def pr(**overrides):
 		'draft': False,
 		'user': {'login': 'author'},
 		'base': {'ref': 'v0.6-dev', 'repo': {'default_branch': 'main'}},
-		'head': {'sha': HEAD, 'repo': {'full_name': 'org/manager'}},
+		'head': {'sha': HEAD, 'ref': 'feat/x', 'repo': {'full_name': 'org/manager'}},
 		**overrides,
 	}
 
@@ -321,7 +321,7 @@ def test_refusal_lists_every_failure(api):
 	api['pr'] = pr(
 		draft=True,
 		base={'ref': 'main', 'repo': {'default_branch': 'main'}},
-		head={'sha': HEAD, 'repo': {'full_name': 'someone/manager'}},
+		head={'sha': HEAD, 'ref': 'feat/x', 'repo': {'full_name': 'someone/manager'}},
 	)
 	api['compare'] = 'diverged'
 	assert command.run() == 1
@@ -337,9 +337,24 @@ def test_refusal_lists_every_failure(api):
 @pytest.mark.parametrize(('sender', 'refused'), [('writer', True), ('admin', False)])
 def test_release_branch_needs_an_admin(api, monkeypatch, sender, refused):
 	monkeypatch.setenv('SENDER', sender)
-	api['pr'] = pr(base={'ref': 'v0.6', 'repo': {'default_branch': 'main'}})
+	api['pr'] = pr(
+		base={'ref': 'v0.6', 'repo': {'default_branch': 'main'}},
+		head={'sha': HEAD, 'ref': 'v0.6-dev', 'repo': {'full_name': 'org/manager'}},
+	)
 	assert command.run() == int(refused)
 	assert (api['pushed'] == []) == refused
+
+
+@pytest.mark.parametrize('head_ref', ['feat/x', 'v0.7-dev', 'v0.6'])
+def test_release_branch_takes_only_its_dev_branch(api, monkeypatch, head_ref):
+	monkeypatch.setenv('SENDER', 'admin')
+	api['pr'] = pr(
+		base={'ref': 'v0.6', 'repo': {'default_branch': 'main'}},
+		head={'sha': HEAD, 'ref': head_ref, 'repo': {'full_name': 'org/manager'}},
+	)
+	assert command.run() == 1
+	assert api['pushed'] == []
+	assert f'- `v0.6` takes only `v0.6-dev`, not `{head_ref}`' in api['comments'][0]
 
 
 def test_unreadable_permission_raises(monkeypatch):

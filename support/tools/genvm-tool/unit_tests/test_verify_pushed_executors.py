@@ -4,15 +4,16 @@ import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
+from genvm_tool import common, formatter
 from genvm_tool.git import verify_pushed_executors as verify
 
 
-class _Printer:
+class _Printer(formatter.Sink):
 	def __init__(self):
 		self.records = []
 
-	def put(self, topic, **fields):
-		self.records.append((topic, fields))
+	def put(self, main_topic, **fields):
+		self.records.append((main_topic, fields))
 
 	@property
 	def text(self):
@@ -114,7 +115,13 @@ def _run(manager: Path, manager_ref: str | None = None):
 		manager_ref=manager_ref,
 		executor_remote='origin',
 	)
-	rc = verify.main(SimpleNamespace(root=manager, printer=printer), args)
+	ctx = common.Context(
+		root=manager,
+		logger=formatter.NoFormatter.INSTANCE,
+		printer=printer,
+		python_command=[],
+	)
+	rc = verify.main(ctx, args)
 	return rc, printer
 
 

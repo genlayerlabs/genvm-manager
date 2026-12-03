@@ -23,6 +23,7 @@ defaults:
 
 jobs:
   provision:
+    environment: manager-push
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

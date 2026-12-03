@@ -57,7 +57,7 @@ it
 | Push to `v0.6` | Pushed commit | `v0.6.x` |
 | Push to `v0.6-dev` | Pushed commit | `v0.6-dev` |
 | Nightly schedule | `main` | `main` |
-| Manual dispatch | Selected ref | `version` input (default `main`) |
+| Manual dispatch | Selected ref, one `docs-deploy` admits | `version` input (default `main`) |
 
 The release workflow dispatches docs only after its final publishing job
 succeeds, using `actions: write` on that dispatch job. A docs failure can be
@@ -70,8 +70,9 @@ push up to 5 attempts, each time reapplying the built tree and version entry to
 the latest site `main`. This preserves concurrent changes to other versions and
 `versions.json`; unchanged output produces no commit
 
-The workflow needs `DOCS_DEPLOY_KEY` with write access to the site repo
-Schedules and manual dispatch require the workflow on the repository's default
+The workflow needs `DOCS_DEPLOY_KEY` in the `docs-deploy` environment, with write
+access to the site repo ([promote.md](../releasing/promote.md#credentials)), and
+publishes only from the refs that environment admits. Schedules and manual dispatch require the workflow on the repository's default
 branch; push triggers require it on the pushed branch
 
 By hand, into a checkout of the site repo:
