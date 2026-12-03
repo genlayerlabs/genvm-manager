@@ -103,6 +103,7 @@ def open_pr(ctx: gh_common.Ctx, head: str, base: str) -> str:
 		body,
 		token=gh_common.executor_token(),
 		check=False,
+		retry=False,  # non-idempotent: a replay could open a duplicate PR
 	)
 	if r.returncode != 0:
 		# Lost a race against a concurrent run? Fall back to whatever is open now.
@@ -143,6 +144,7 @@ def upsert_comment(ctx: gh_common.Ctx, lines: list[str]) -> None:
 			'-f',
 			f'body={body}',
 			token=gh_common.manager_token(),
+			retry=False,  # non-idempotent: a replay would stack a second comment
 		)
 
 
