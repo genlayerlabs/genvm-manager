@@ -53,8 +53,7 @@ The push then syncs executor branches as any manager push does
 | Check | Passes when |
 |---|---|
 | `validate-end` | Pre-commit hooks pass, the head is 0 commits behind base, and the executor precondition holds: every repo rebased, every pinned executor commit pushed. Forks skip the precondition |
-| `full-tests` | The heavy matrix passed. It runs with the `run-full-tests` marker or a one-shot `/genvm-run-tests`; until then this commit status stays pending as *Not run*. A fork PR never gets it, so it lands only through a maintainer's branch |
-| `full-tests-gate` | The same result as a check run, which the rulesets and the merge train require, since the train cannot read statuses. GitHub lists it under an unrelated workflow; read `full-tests` instead |
+| `full-tests` | The heavy matrix passed. It runs with the `run-full-tests` marker or a one-shot `/genvm-run-tests`; until then this commit status stays pending as *Not run*. A check run of the same name carries the result for the merge train, which cannot read statuses; GitHub lists it under an unrelated workflow. A fork PR never gets either, so it lands only through a maintainer's branch |
 
 A command runs beside the push run instead of cancelling it, so with
 `run-full-tests` set it adds a second matrix on the same head. A push cancels the

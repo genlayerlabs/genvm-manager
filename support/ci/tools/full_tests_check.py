@@ -6,10 +6,11 @@ Whether full tests passed on a head, reported twice.
 	leaves it pending as *Not run*; a full run sets it pending while it runs, then
 	to its result. A run only overwrites a status that is not another run's, so a
 	superseded run never hides a newer result
-- The `full-tests-gate` check run is what the rulesets and the E2E merge train
-	require, since the train cannot read statuses. GitHub files a check run the
-	API creates under an arbitrary workflow, so nobody is expected to look at it.
-	Each full run opens its own and completes it
+- A check run of the same name is what the E2E merge train reads, since it
+	cannot read statuses. GitHub files a check run the API creates under an
+	arbitrary workflow and its merge box drops it once that workflow reruns, so
+	the rulesets' `full-tests` requirement is met in the UI by the status. Each
+	full run opens its own check run and completes it
 """
 
 import argparse
@@ -21,7 +22,7 @@ import gh_common
 from gh_common import repo
 
 CONTEXT = 'full-tests'
-GATE = 'full-tests-gate'
+GATE = CONTEXT
 NOT_RUN = 'Not run: comment /genvm-run-tests or tick Force run full tests'
 # a status has no cancelled state
 STATES = {'success': 'success', 'failure': 'failure', 'cancelled': 'error'}

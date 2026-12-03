@@ -186,3 +186,14 @@ def test_close_reports_its_gate_even_when_a_newer_run_owns_the_status(
 	assert cli.run('close', '--result', 'success', '--gate', '12') == 0
 	assert cli.gates == [('close', 12, {'run_url': RUN_URL, 'result': 'success'})]
 	assert posted == []
+
+
+def test_gate_shares_the_status_name(monkeypatch):
+	calls = []
+	monkeypatch.setattr(
+		gh_common, 'gh_manager', lambda *args, **_kwargs: calls.append(args) or '3'
+	)
+	assert check.open_gate(SHA, run_id='7', run_url=URL) == 3
+	assert 'name=full-tests' in calls[0]
+	check.post(SHA, 'pending', 'Running')
+	assert 'context=full-tests' in calls[1]
