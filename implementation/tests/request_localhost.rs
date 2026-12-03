@@ -179,3 +179,27 @@ async fn test_redirect_to_private_ip_is_rejected() {
     );
     assert!(!module_err.fatal, "ADDRESS_FORBIDDEN must be non-fatal");
 }
+
+#[tokio::test]
+async fn test_byte_metrics_count_request_and_response_bodies() {
+    common::tests::setup();
+
+    let body = b"hello bytes";
+    let addr = serve_once(body).await;
+
+    let client = common::create_client_unfiltered().unwrap();
+    let url = format!("http://localhost.direct:{}/", addr.port());
+    let metrics = sync::DArc::new(Metrics::default());
+
+    let payload = b"0123456789".to_vec();
+    let request = client.post(&url).body(payload.clone());
+
+    let res =
+        send_request_get_lua_compatible_response_bytes(&metrics, &url, request, true, usize::MAX)
+            .await
+            .unwrap();
+
+    assert_eq!(res.body, body);
+    assert_eq!(metrics.tx_bytes.get(), payload.len() as u64);
+    assert_eq!(metrics.rx_bytes.get(), body.len() as u64);
+}
