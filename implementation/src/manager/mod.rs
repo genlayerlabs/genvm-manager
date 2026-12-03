@@ -15,6 +15,7 @@ use axum::{
 
 use crate::common;
 
+mod cgroup;
 pub mod chainforks;
 mod check_install;
 pub mod execution_context;
