@@ -293,6 +293,8 @@ started with one, ``host_genvm_id``. Variants:
       { "finished": {
           "genvm_id": u64, "host_genvm_id": str?,
           "cause": str,            # exited | cancelled | deadline | shutdown
+          "reason": str?,          # cgroup_oom_kill when the run's leaf cgroup recorded one
+          "memory_peak_bytes": u64?,  # leaf cgroup's memory.peak, when the kernel has it
           "exit_code": i64?,       # null when killed before exit code known
           "consumed_result": bytes?,  # what the executor sent via consume_result
           "metrics": map,
@@ -329,6 +331,13 @@ started with one, ``host_genvm_id``. Variants:
         "web_module": { "calls": u64, "time": u64 },
         "llm_module": { "calls": u64, "time": u64 },
         "hosts": [ { "time": u64 } ] }
+
+   ``reason`` and ``memory_peak_bytes`` exist only for a run in a ``leaf``
+   cgroup; a shared ``as_is`` cgroup cannot attribute its counters to 1 run. An
+   attributed OOM kill drops ``consumed_result``. ``memory_peak_bytes`` is
+   absent on kernels before 5.19. A top-level executor killed by a signal the
+   manager did not send, an OOM kill in an ``as_is`` cgroup included, ends with
+   cause ``exited``, a null ``exit_code`` and no ``reason``
 
    An internal manager failure after the spawn also ends in ``finished`` with
    a null ``exit_code``. Its cause is ``exited`` unless a termination cause was
