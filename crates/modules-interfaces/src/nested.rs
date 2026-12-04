@@ -71,6 +71,11 @@ pub enum ExecutorSelector {
 )]
 #[serde(rename_all = "snake_case")]
 pub enum NestedStorageType {
+    /// "No view chosen yet": the caller did not pick one and its own mode was
+    /// itself unresolved. It is a sentinel, not a third view: a host serving
+    /// a read carrying it must read `LatestDecided`. An executor may forward
+    /// it unresolved, but must not branch on it as if it selected different
+    /// data, and every line must treat it the same way.
     Default,
     LatestFinalized,
     LatestDecided,

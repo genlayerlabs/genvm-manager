@@ -12,7 +12,13 @@
   ],
   "packageRules": [
     {
-      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "description": "Automerge patch updates to the Cargo fuzzing dependency",
+      "matchManagers": ["cargo"],
+      "matchDepTypes": ["dev-dependencies"],
+      "matchPackageNames": ["afl"],
+      "matchUpdateTypes": ["patch"],
+      "groupName": "Cargo fuzzing patches",
+      "groupSlug": "cargo-fuzzing-patches",
       "automerge": true
     }
   ],

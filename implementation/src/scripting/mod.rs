@@ -300,6 +300,16 @@ async fn read_response_body_limited(
     Ok(body)
 }
 
+/// Records the request body size (application layer) before sending.
+/// Streaming bodies cannot be cloned and are not counted.
+fn count_tx_bytes(metrics: &DArc<Metrics>, request: &reqwest::RequestBuilder) {
+    if let Some(req) = request.try_clone().and_then(|r| r.build().ok()) {
+        if let Some(b) = req.body().and_then(|b| b.as_bytes()) {
+            metrics.tx_bytes.add(b.len() as u64);
+        }
+    }
+}
+
 pub async fn send_request_get_lua_compatible_response_bytes(
     metrics: &DArc<Metrics>,
     url: &str,
@@ -310,6 +320,7 @@ pub async fn send_request_get_lua_compatible_response_bytes(
     metrics.requests_count.increment();
     let lock = stats::tracker::Time::new(metrics.gep(|x| &x.requests_time));
 
+    count_tx_bytes(metrics, &request);
     let response = request.send().await.map_err(|e| map_send_error(url, e))?;
 
     let status = response.status().as_u16();
@@ -348,6 +359,7 @@ pub async fn send_request_get_lua_compatible_response_bytes(
         }
     };
 
+    metrics.rx_bytes.add(body.len() as u64);
     log_trace!(body:bytes = body, len = body.len(); "read body");
 
     if error_on_status && status != 200 {
@@ -388,6 +400,7 @@ pub async fn send_request_get_lua_compatible_response_json(
     metrics.requests_count.increment();
     let lock = stats::tracker::Time::new(metrics.gep(|x| &x.requests_time));
 
+    count_tx_bytes(metrics, &request);
     let response = request.send().await.map_err(|e| map_send_error(url, e))?;
 
     let status = response.status().as_u16();
@@ -426,6 +439,7 @@ pub async fn send_request_get_lua_compatible_response_json(
         }
     };
 
+    metrics.rx_bytes.add(body.len() as u64);
     let body: serde_json::Value = match serde_json::from_slice(&body) {
         Ok(body) => body,
         Err(e) => {

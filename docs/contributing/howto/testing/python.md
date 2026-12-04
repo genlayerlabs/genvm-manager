@@ -4,9 +4,10 @@
 genvm-tool test run --filter-tag python
 ```
 
-Three suites: `genlayer-py-std` (in the primary executor line),
+Four suites: `genlayer-py-std` (in the primary executor line),
 `support/tools/genvm-tool` and `support/ci` (each under `unit_tests/`; the CI
-tools are stdlib-only). The interpreter comes from a pinned standalone flake, so
+tools are stdlib-only), and `tests/runner` (the mock host and test-runner
+helpers, `test_*.py` beside the code). The interpreter comes from a pinned standalone flake, so
 pytest can be run directly, without the dev shell:
 
 ```bash
@@ -21,8 +22,8 @@ that nix environment
 For `support/ci` the same env works with no PYTHONPATH: `cd support/ci &&
 "$env_dir/bin/pytest"` (its `conftest.py` puts the tools on the path)
 
-`support/tools/genvm-tool` has its own flake, and the package is imported from
-the working tree:
+`support/tools/genvm-tool` and `tests/runner` have their own flakes, and the
+packages are imported from the working tree:
 
 ```bash
 cd support/tools/genvm-tool

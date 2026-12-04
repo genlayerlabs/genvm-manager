@@ -14,7 +14,9 @@ manager push projects its gitlinks onto executor branches. Why:
 3. `genvm-tool git create-branches` makes `feat/<name>` in the manager and
    `pr/<line>/feat/<name>` per executor line
 4. Push the submodules first, then open **one PR, in the manager only**, against
-   `v<X>-dev`; a PR targeting `main` is retargeted for you
+   the newest `v<X>-dev` (`git ls-remote --heads origin 'v*-dev'`). Targeting
+   `main` is a mistake: automation retargets it, but its checks ran against
+   `main`, which may lag `v<X>-dev`, and nothing reruns them
 5. Never open an executor PR by hand — automation opens and links one per active
    line that has a pushed `pr/<line>/…` branch; they are review projections
 

@@ -15,7 +15,8 @@ What a change must satisfy before review, checked against the diff and shell
    debug [build](building/build.md) for code changes, and the relevant
    [test suites](testing/README.md). Use CI only for what cannot run locally
 4. Map the diff to its tests and run all of them. Behaviour that can drift
-   nondeterministically also warrants agentic fuzzing, the `agentic-fuzzing` skill
+   nondeterministically also warrants agentic fuzzing, the `agentic-fuzzing` skill.
+   A test that restates a config or data file's values proves nothing; drop it
 
 [Runner artifacts](building/runners.md) build on Linux only; report an unrun tier
 as unrun, never passed

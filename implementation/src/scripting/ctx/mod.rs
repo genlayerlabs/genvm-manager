@@ -45,21 +45,50 @@ pub struct CtxPart {
 
 impl mlua::UserData for CtxPart {}
 
+/// Application-layer byte counter (no TLS/TCP/IP overhead)
+#[derive(Default, serde::Serialize, genlayer_calldata::Encode)]
+pub struct Bytes(std::sync::atomic::AtomicU64);
+
+impl std::fmt::Debug for Bytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}B", self.get())
+    }
+}
+
+impl Bytes {
+    pub fn add(&self, value: u64) {
+        self.0.fetch_add(value, std::sync::atomic::Ordering::AcqRel);
+    }
+
+    pub fn get(&self) -> u64 {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
 #[derive(Debug, serde::Serialize, Default)]
 pub struct Metrics {
     pub requests_count: stats::metric::Count,
     pub requests_time: stats::metric::Time,
+    /// application-layer request body bytes sent
+    pub tx_bytes: Bytes,
+    /// application-layer response body bytes received, after content decoding (gzip)
+    pub rx_bytes: Bytes,
 }
 
 impl<W: calldata::Writer> calldata::codec::Encode<W> for Metrics {
     type Error = W::Error;
 
     fn encode(&self, enc: &mut calldata::Encoder<W>) -> std::result::Result<(), Self::Error> {
-        enc.start_map(2)?;
+        enc.start_map(4)?;
         enc.push_map_k("requests_count")?;
         calldata::codec::Encode::encode(&self.requests_count, enc)?;
         enc.push_map_k("requests_time")?;
         calldata::codec::Encode::encode(&self.requests_time, enc)?;
+        // calldata map keys must be strictly increasing
+        enc.push_map_k("rx_bytes")?;
+        calldata::codec::Encode::encode(&self.rx_bytes, enc)?;
+        enc.push_map_k("tx_bytes")?;
+        calldata::codec::Encode::encode(&self.tx_bytes, enc)?;
         Ok(())
     }
 }

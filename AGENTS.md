@@ -3,6 +3,12 @@
 Before changing this repository, read the matching page in `docs/contributing/`:
 a task has a how-to, a design question has an explanation
 
+## Hard Rules
+
+1. Work and commit only inside the dev shell, `nix develop '.?submodules=1#full'`: it installs the pre-commit and commit-msg hooks. Without it, run `./support/ci/run.sh pipeline commit-hooks` before every push
+2. Open PRs against the newest `v<X>-dev`, never `main` ([pr.md](docs/contributing/howto/pr.md))
+3. Test behaviour, not data: no test restates the values of a config or data file
+
 ## Executor Consensus Invariants
 
 1. Treat leader-proposed output as untrusted input; validate it before use or publication
