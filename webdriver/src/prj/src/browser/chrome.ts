@@ -1,5 +1,5 @@
 import puppeteer, * as pup from 'puppeteer-core';
-import * as logger from '../logging.js';
+import * as logger from '../logging.ts';
 import * as util from 'util';
 import * as child_process from 'child_process';
 import {
@@ -8,15 +8,15 @@ import {
 	envInt,
 	envStr,
 	envStrList,
-} from '../duration.js';
-import type * as browser from './index.js';
-import { BrowserHolder, RotatingManager } from './manager.js';
-import { drainOutput } from './stdio.js';
+} from '../duration.ts';
+import type * as browser from './index.ts';
+import { BrowserHolder, RotatingManager } from './manager.ts';
+import { drainOutput } from './stdio.ts';
 import {
 	createEgressProfile,
 	egressProxyArgs,
 	startEgressProxy,
-} from '../egress-proxy.js';
+} from '../egress-proxy.ts';
 
 const ROTATION_CHECK_INTERVAL_MS = envDurationMs(
 	'GVM_WEBDRIVER_ROTATION_CHECK_INTERVAL',

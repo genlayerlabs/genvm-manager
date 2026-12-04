@@ -5,7 +5,7 @@ import http from 'node:http';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { abortable, disconnectSignal } from './cancellation.js';
+import { abortable, disconnectSignal } from './cancellation.ts';
 
 for (const disconnect of [false, true]) {
 	test(

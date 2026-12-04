@@ -2,27 +2,27 @@ import type * as pup from 'puppeteer-core';
 import http from 'http';
 import { Command } from 'commander';
 
-import * as logger from './logging.js';
-import * as chromeBrowser from './browser/chrome.js';
-import { isBrowserFailure } from './browser/index.js';
-import { abortable, disconnectSignal } from './cancellation.js';
+import * as logger from './logging.ts';
+import * as chromeBrowser from './browser/chrome.ts';
+import { isBrowserFailure } from './browser/index.ts';
+import { abortable, disconnectSignal } from './cancellation.ts';
 import {
 	renderPageWithBrowser,
 	statusIsGood,
 	type RenderOptions,
-} from './render.js';
+} from './render.ts';
 import {
 	envDurationMs,
 	envInt,
 	envPositiveInt,
 	formatDurationMs,
-} from './duration.js';
+} from './duration.ts';
 import {
 	Semaphore,
 	SemaphoreAborted,
 	SemaphoreQueueFull,
 	SemaphoreTimeout,
-} from './semaphore.js';
+} from './semaphore.ts';
 
 const program = new Command();
 program

@@ -34,12 +34,12 @@ import assert from 'node:assert/strict';
 import type * as pup from 'puppeteer-core';
 import { ProtocolError, TimeoutError } from 'puppeteer-core';
 
-import { renderPageWithBrowser, statusIsGood } from './render.js';
-import { Semaphore } from './semaphore.js';
+import { renderPageWithBrowser, statusIsGood } from './render.ts';
+import { Semaphore } from './semaphore.ts';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import http from 'node:http';
 import { once } from 'node:events';
-import { disconnectSignal } from './cancellation.js';
+import { disconnectSignal } from './cancellation.ts';
 
 interface FakeContext {
 	closes: number;

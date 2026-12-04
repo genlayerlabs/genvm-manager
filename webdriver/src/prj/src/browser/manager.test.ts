@@ -10,8 +10,8 @@ import {
 	TimeoutError,
 } from 'puppeteer-core';
 
-import { BrowserHolder, RotatingManager, type Options } from './manager.js';
-import { isBrowserFailure } from './index.js';
+import { BrowserHolder, RotatingManager, type Options } from './manager.ts';
+import { isBrowserFailure } from './index.ts';
 
 interface FakeBrowser {
 	holder: BrowserHolder;
