@@ -37,7 +37,9 @@ jobs:
         with:
           with_nix: "true"
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          nix_cache_pull_token: ${{ secrets.NIX_CACHE_PULL_TOKEN }}
+          # Ungated: this job runs PR hooks on every push, so it holds no cache
+          # credential and does not use the private cache.
+          nix_cache: "false"
       # Each repo (manager + every executor submodule) supplies its own
       # pre-commit binary + generated config from its flake (git-hooks.nix),
       # with tools pinned per repo — so no separate toolchain setup is needed.
@@ -45,14 +47,6 @@ jobs:
       # unformatted code turns the build red (the diff is shown on failure).
       - name: Run hooks
         run: ./support/ci/run.sh pipeline commit-hooks
-
-      # The hook toolchains are per-repo flake outputs, so this is the job that
-      # first realizes them after a `git-hooks.nix` bump.
-      - name: Push to nix cache
-        if: ${{ !cancelled() }}
-        uses: genlayerlabs/github-actions/nix-cache-push@704332c1cdc3ff041ce69904395ef822d0c4f58b # main
-        with:
-          token: ${{ secrets.NIX_CACHE_PUSH_TOKEN }}
 
   # `check-commit-message` is a commit-msg-stage hook, so the pre-commit run
   # above never fires it. Check every commit the PR adds, in the manager and in

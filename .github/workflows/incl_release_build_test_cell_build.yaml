@@ -40,6 +40,7 @@ defaults:
 jobs:
   build:
     name: build / ${{ inputs.name }}
+    environment: ci-credentials
     runs-on: ${{ inputs.runs_on }}
     # A cold build: nothing comes from the GenLayer cache
     timeout-minutes: 360

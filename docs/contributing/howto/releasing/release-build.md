@@ -74,6 +74,7 @@ Without `--signer-workflow` and `--source-ref` any workflow of the organization
 passes
 
 To exercise the whole pipeline on a PR without releasing anything, add the
-`test-release-pipeline` label: `queue.yaml` then runs the same
+`test-release-pipeline` label and then push to the PR (a label change alone starts
+no run), or request it from the action panel dispatch: `queue.yaml` then runs the same
 `incl_release_build_test.yaml`, and prints the generated release notes so they
 can be checked beforehand
