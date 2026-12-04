@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import * as net from 'node:net';
 import { once } from 'node:events';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { egressProxyArgs, startEgressProxy } from './egress-proxy.js';
+import { egressProxyArgs, startEgressProxy } from './egress-proxy.ts';
 
 function reader(socket: net.Socket) {
 	const chunks = socket[Symbol.asyncIterator]();

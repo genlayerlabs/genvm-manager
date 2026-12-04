@@ -1,7 +1,7 @@
 import * as dns from 'node:dns/promises';
 import * as net from 'node:net';
 import type * as pup from 'puppeteer-core';
-import * as logger from './logging.js';
+import * as logger from './logging.ts';
 
 /**
  * SSRF guard for the webdriver.

@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import puppeteer from 'puppeteer-core';
 
-import { drainOutput } from './stdio.js';
+import { drainOutput } from './stdio.ts';
 
 const executablePath = process.env.GVM_WEBDRIVER_CHROME_EXECUTABLE;
 

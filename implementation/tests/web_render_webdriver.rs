@@ -157,7 +157,7 @@ async fn test_render_webdriver_bypasses_dns_filter() {
         .await
         .expect("Render must reach the loopback webdriver through the unfiltered client");
 
-    let text: mlua::String = res.get("text").unwrap();
+    let text: mlua::LuaString = res.get("text").unwrap();
     assert_eq!(text.as_bytes().as_ref(), body);
 }
 

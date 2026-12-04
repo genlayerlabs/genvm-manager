@@ -1,4 +1,4 @@
-import * as logger from './logging.js';
+import * as logger from './logging.ts';
 
 /**
  * Parse a duration string with optional suffix: "500ms", "30s", "5m".

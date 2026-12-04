@@ -24,15 +24,15 @@
 import type * as pup from 'puppeteer-core';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import * as logger from './logging.js';
-import * as ssrf from './ssrf.js';
-import { abortable } from './cancellation.js';
+import * as logger from './logging.ts';
+import * as ssrf from './ssrf.ts';
+import { abortable } from './cancellation.ts';
 import {
 	envDurationMs,
 	envInt,
 	envSize,
 	formatDurationMs,
-} from './duration.js';
+} from './duration.ts';
 
 interface NavigationOptions {
 	waitUntil?: pup.PuppeteerLifeCycleEvent;

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parseSize } from './duration.js';
+import { parseSize } from './duration.ts';
 
 describe('parseSize', () => {
 	it('treats a bare number as octets', () => {

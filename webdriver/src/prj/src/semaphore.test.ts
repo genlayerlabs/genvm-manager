@@ -6,7 +6,7 @@ import {
 	SemaphoreAborted,
 	SemaphoreQueueFull,
 	SemaphoreTimeout,
-} from './semaphore.js';
+} from './semaphore.ts';
 
 it('an already aborted caller cannot take a free permit', async () => {
 	const s = new Semaphore({ permits: 1, maxQueued: 0 });
