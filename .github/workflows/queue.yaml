@@ -3,7 +3,10 @@ name: GenVM full
 # Full GenVM CI. The App-owned E2E merge train revalidates this native check on
 # the exact manager head before it squash-merges the tested snapshot.
 #
-# For every push to a PR targeting a dev branch (v<X>-dev):
+# For every push to a PR targeting a dev branch (v<X>-dev) or `main`. `main`
+# PRs are retargeted to v<X>-dev with GITHUB_TOKEN, which starts no workflow,
+# so they must get their checks on `opened`; `main` is in lockstep with
+# v<X>-dev, so the results hold after the retarget:
 #   - `initial` (cheap pre-commit + 0-behind) and `check-executor-prs` (the
 #     executor landability precondition) ALWAYS run, in parallel;
 #   - `gate-check` aggregates them and plans the test matrix (plan-queue-matrix);
@@ -21,7 +24,7 @@ name: GenVM full
 # starts the always-on checks.
 on:
   pull_request:
-    branches: ['v*-dev']
+    branches: [main, 'v*-dev']
     # Deliberately NOT `edited`: this workflow's concurrency group cancels
     # in-flight runs, so a typo fix in the PR body would kill a running
     # matrix-tests cell (over an hour of work). The PR title can therefore be

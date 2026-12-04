@@ -24,6 +24,12 @@ Presets in `tests/presets/`: `release.txt` is `integration & stable & !bench`,
 `python & needs-fuzz`. `genvm-tool test show tags` lists every
 tag, the integration ones are in [integration.md](integration.md)
 
+## What To Test
+
+Behaviour: a test must be able to fail because code is wrong. One that only
+restates the values of a config or data file (`renovate.json`, a manifest)
+fails only when someone edits that file on purpose; do not write it
+
 ## Fix–Rerun Loop
 
 A failed run writes the failing names to
