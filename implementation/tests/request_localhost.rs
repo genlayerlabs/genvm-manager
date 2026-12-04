@@ -202,4 +202,11 @@ async fn test_byte_metrics_count_request_and_response_bodies() {
     assert_eq!(res.body, body);
     assert_eq!(metrics.tx_bytes.get(), payload.len() as u64);
     assert_eq!(metrics.rx_bytes.get(), body.len() as u64);
+
+    let genlayer_calldata::Value::Map(encoded) = genlayer_calldata::to_value(&*metrics) else {
+        panic!("metrics must encode as a map");
+    };
+    let count = |n: usize| genlayer_calldata::Value::Number((n as u64).into());
+    assert_eq!(encoded.get("tx_bytes"), Some(&count(payload.len())));
+    assert_eq!(encoded.get("rx_bytes"), Some(&count(body.len())));
 }

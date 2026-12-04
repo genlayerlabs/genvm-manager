@@ -84,10 +84,11 @@ impl<W: calldata::Writer> calldata::codec::Encode<W> for Metrics {
         calldata::codec::Encode::encode(&self.requests_count, enc)?;
         enc.push_map_k("requests_time")?;
         calldata::codec::Encode::encode(&self.requests_time, enc)?;
-        enc.push_map_k("tx_bytes")?;
-        calldata::codec::Encode::encode(&self.tx_bytes, enc)?;
+        // calldata map keys must be strictly increasing
         enc.push_map_k("rx_bytes")?;
         calldata::codec::Encode::encode(&self.rx_bytes, enc)?;
+        enc.push_map_k("tx_bytes")?;
+        calldata::codec::Encode::encode(&self.tx_bytes, enc)?;
         Ok(())
     }
 }
