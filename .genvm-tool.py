@@ -119,6 +119,7 @@ def tests(ctx):
 			ctx.shared.root_dir.joinpath('executors', 'v0.4.x', 'runners', 'genlayer-py-std'),
 			ctx.shared.root_dir.joinpath('support', 'tools', 'genvm-tool'),
 			ctx.shared.root_dir.joinpath('support', 'ci'),
+			ctx.shared.root_dir.joinpath('tests', 'runner'),
 		]
 		for p in dirs:
 			pytest.pytest(
