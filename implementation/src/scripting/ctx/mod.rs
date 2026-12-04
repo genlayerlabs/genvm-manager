@@ -71,7 +71,7 @@ pub struct Metrics {
     pub requests_time: stats::metric::Time,
     /// application-layer request body bytes sent
     pub tx_bytes: Bytes,
-    /// application-layer response body bytes received
+    /// application-layer response body bytes received, after content decoding (gzip)
     pub rx_bytes: Bytes,
 }
 
