@@ -77,3 +77,22 @@ To exercise the whole pipeline on a PR without releasing anything, add the
 `test-release-pipeline` label: `queue.yaml` then runs the same
 `incl_release_build_test.yaml`, and prints the generated release notes so they
 can be checked beforehand
+
+## CI Runners
+
+Every job runs on a Blacksmith runner of one of two sizes: `blacksmith-2vcpu-ubuntu-2604`
+for cheap jobs (gates, bookkeeping, lint-style checks, smoke tests) and
+`blacksmith-4vcpu-ubuntu-2604` for builds and full suites. The single exception
+is the `arm64-macos` release test, which runs the Darwin artifact and needs
+`macos-latest`.
+
+- Workflow jobs set `runs-on: ${{ vars.RUNNER_2VCPU || '<2vcpu label>' }}` (or
+  `RUNNER_4VCPU` for build jobs). The repository variables override the default
+  of every job of that size at once; unset, the literal label applies.
+- Matrix jobs (the queue test cells, the release build and test cells) do not
+  read those variables: the Python planners in `support/ci/pipelines` emit a
+  `runs_on` per cell from `runners.py`, and the reusable `*_cell*.yaml`
+  workflows take it as an input. Changing a label means changing both places.
+- A new job gets the 2 vCPU label; give a build job the 4 vCPU one. The check in
+  `support/ci/unit_tests/test_runners.py` only requires that every job names one
+  of the `runners.py` labels (or takes it from its caller).

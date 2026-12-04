@@ -29,7 +29,7 @@ jobs:
     if: >-
       github.event.pull_request.base.ref == 'main'
       && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_2VCPU || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 15
     steps:
       # The manager train is read from the default branch, not the PR's version bump

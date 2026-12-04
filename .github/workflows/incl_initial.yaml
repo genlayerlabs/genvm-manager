@@ -26,7 +26,7 @@ defaults:
 # cap a hung job well below the 6-hour default, not to enforce a budget.
 jobs:
   pre-commit:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_4VCPU || 'blacksmith-4vcpu-ubuntu-2604' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,7 +62,7 @@ jobs:
   # be skippable on a run eligible for the merge train.
   commit-messages:
     if: inputs.pr != ''
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_2VCPU || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -95,7 +95,7 @@ jobs:
   # rebase-watch, so both surfaces agree about the same PR.
   behind-check:
     if: inputs.pr != ''
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_2VCPU || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -114,7 +114,7 @@ jobs:
   # commit subject verbatim and must satisfy the same rules as one.
   pr-title:
     if: inputs.pr != ''
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_2VCPU || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

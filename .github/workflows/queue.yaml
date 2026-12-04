@@ -86,7 +86,7 @@ defaults:
 
 jobs:
   validate-trigger:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_2VCPU || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 5
     steps:
       - name: Validate CI trigger
@@ -191,7 +191,7 @@ jobs:
       ((github.event_name == 'workflow_dispatch' && inputs.pr != '') ||
        (github.event_name == 'pull_request' &&
         github.event.pull_request.head.repo.full_name == github.repository))
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_2VCPU || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -216,7 +216,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_2VCPU || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 5
     permissions:
       actions: write  # cancel the commands of older heads
@@ -238,7 +238,7 @@ jobs:
 
   gate-check:
     needs: [validate-trigger, initial, check-executor-prs]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_2VCPU || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 15
     if: ${{ always() }}
     outputs:
@@ -304,7 +304,7 @@ jobs:
 
   # The cheap checks only; the matrix reports through the full-tests status
   validate-end:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_2VCPU || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 15
     if: ${{ always() }}
     needs: [gate-check]
@@ -317,7 +317,7 @@ jobs:
           fi
 
   full-tests-close:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_2VCPU || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 5
     # `env` is not available to a job's `if`, so this repeats FULL_TESTS. Runs
     # even when opening failed, so the matrix result still reaches the head
@@ -360,7 +360,7 @@ jobs:
   # GITHUB_TOKEN, so its completion never triggers workflow_run. Runs the PR
   # head's reporter; a rerun, refused by validate-trigger, must not re-report
   report-request:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_2VCPU || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 5
     if: ${{ always() && inputs.request_id != '' && github.run_attempt == 1 }}
     needs: [validate-end, full-tests-close, release-pipeline-test]
