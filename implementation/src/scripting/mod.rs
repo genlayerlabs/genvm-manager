@@ -1,6 +1,7 @@
 pub mod pool;
 pub mod rat;
 
+pub(crate) mod cancellation;
 mod ctx;
 
 use anyhow::Context as _;
@@ -65,14 +66,12 @@ pub fn anyhow_to_lua_error(e: anyhow::Error) -> mlua::Error {
     }
 }
 
-/// `filter_dns`: when true, `client` resolves through the SSRF-filtering
-/// resolver (web module). `client_unfiltered` is always a plain client, used by
-/// requests that opt out (allowlisted hosts).
+/// `web_extra_tld`: enables the web DNS/redirect policy with these extra TLDs.
 pub fn create_ctx_part(
     hello: &Arc<genvm_modules_interfaces::GenVMHello>,
     base_config: &sync::DArc<common::ModuleBaseConfig>,
     metrics: sync::DArc<Metrics>,
-    filter_dns: bool,
+    web_extra_tld: Option<&[Box<str>]>,
 ) -> anyhow::Result<ctx::CtxPart> {
     let mut sign_vars = BTreeMap::new();
 
@@ -88,8 +87,8 @@ pub fn create_ctx_part(
     }
 
     let client_unfiltered = common::create_client_unfiltered()?;
-    let client = if filter_dns {
-        common::create_client_filtered()?
+    let client = if let Some(extra_tld) = web_extra_tld {
+        common::create_client_filtered_with_tlds(extra_tld)?
     } else {
         client_unfiltered.clone()
     };
@@ -133,7 +132,7 @@ pub fn create_default_ctx(
     vm: &mlua::Lua,
     table: &mlua::Table,
 ) -> anyhow::Result<sync::DArc<ctx::CtxPart>> {
-    let ctx_part = sync::DArc::new(create_ctx_part(hello, &base_config, metrics, false)?);
+    let ctx_part = sync::DArc::new(create_ctx_part(hello, &base_config, metrics, None)?);
     setup_lua_default_ctx(ctx_part.clone(), vm, table)?;
     Ok(ctx_part)
 }
@@ -162,7 +161,8 @@ impl<T, R, E> UserVM<T, R, E> {
             | StdLib::IO
             | StdLib::STRING
             | StdLib::MATH
-            | StdLib::PACKAGE;
+            | StdLib::PACKAGE
+            | StdLib::OS;
 
         let vm = mlua::Lua::new_with(lua_libs, mlua::LuaOptions::default())?;
 
@@ -201,6 +201,7 @@ impl<T, R, E> UserVM<T, R, E> {
     where
         RR: mlua::FromLuaMulti,
     {
+        let _operations = cancellation::Guard::enter(&self.vm)?;
         let res = f.call_async(args).await;
 
         match res {
@@ -214,16 +215,18 @@ impl<T, R, E> UserVM<T, R, E> {
     }
 }
 
-pub const DEFAULT_LUA_SER_OPTIONS: mlua::SerializeOptions = mlua::SerializeOptions::new()
-    .serialize_none_to_null(false)
-    .serialize_unit_to_null(false);
+pub const DEFAULT_LUA_SER_OPTIONS: mlua::serde::SerializeOptions =
+    mlua::serde::SerializeOptions::new()
+        .serialize_none_to_null(false)
+        .serialize_unit_to_null(false);
 
 pub async fn load_script<P>(vm: &mlua::Lua, path: P) -> anyhow::Result<()>
 where
     P: AsRef<std::path::Path> + Into<String> + std::fmt::Debug,
 {
+    let _operations = cancellation::Guard::enter(vm)?;
     let script_contents = std::fs::read_to_string(&path)
-        .with_context(|| format!("reading script from {:?}", &path))?;
+        .with_context(|| format!("reading script from {:?}", path))?;
     let chunk = vm.load(script_contents);
 
     let mut name = String::from("@");
@@ -256,23 +259,29 @@ pub struct ResponseJSON {
 
 /// Map a failed `send()` to a module error. A request rejected because the
 /// filtering resolver dropped every resolved address (SSRF guard) becomes a
-/// **non-fatal** `ADDRESS_FORBIDDEN`, so the contract can recover; anything else
-/// is a fatal `SENDING_REQUEST`.
+/// **non-fatal** `ADDRESS_FORBIDDEN`; redirect policy errors retain their cause.
+/// Other failures become fatal `SENDING_REQUEST` errors.
 fn map_send_error(url: &str, err: reqwest::Error) -> anyhow::Error {
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(&err);
+    while let Some(error) = source {
+        if let Some(module_err) = error.downcast_ref::<ModuleError>() {
+            return module_err.clone().into();
+        }
+        source = error.source();
+    }
     let (causes, fatal) = if common::is_no_routable_address(&err) {
         (vec![common::ErrorKind::ADDRESS_FORBIDDEN.into()], false)
     } else {
         (vec![common::ErrorKind::SENDING_REQUEST.into()], true)
     };
-    ModuleError {
-        causes,
-        fatal,
-        ctx: BTreeMap::from([
-            ("url".to_owned(), GenericValue::Str(url.to_owned())),
-            ("rust_error".to_owned(), GenericValue::Str(err.to_string())),
-        ]),
+    let mut ctx = BTreeMap::from([
+        ("url".to_owned(), GenericValue::Str(url.to_owned())),
+        ("rust_error".to_owned(), GenericValue::Str(err.to_string())),
+    ]);
+    if err.is_timeout() {
+        ctx.insert("timed_out".to_owned(), GenericValue::Bool(true));
     }
-    .into()
+    ModuleError { causes, fatal, ctx }.into()
 }
 
 async fn read_response_body_limited(
@@ -292,6 +301,16 @@ async fn read_response_body_limited(
     Ok(body)
 }
 
+/// Records the request body size (application layer) before sending.
+/// Streaming bodies cannot be cloned and are not counted.
+fn count_tx_bytes(metrics: &DArc<Metrics>, request: &reqwest::RequestBuilder) {
+    if let Some(req) = request.try_clone().and_then(|r| r.build().ok()) {
+        if let Some(b) = req.body().and_then(|b| b.as_bytes()) {
+            metrics.tx_bytes.add(b.len() as u64);
+        }
+    }
+}
+
 pub async fn send_request_get_lua_compatible_response_bytes(
     metrics: &DArc<Metrics>,
     url: &str,
@@ -302,6 +321,7 @@ pub async fn send_request_get_lua_compatible_response_bytes(
     metrics.requests_count.increment();
     let lock = stats::tracker::Time::new(metrics.gep(|x| &x.requests_time));
 
+    count_tx_bytes(metrics, &request);
     let response = request.send().await.map_err(|e| map_send_error(url, e))?;
 
     let status = response.status().as_u16();
@@ -340,6 +360,7 @@ pub async fn send_request_get_lua_compatible_response_bytes(
         }
     };
 
+    metrics.rx_bytes.add(body.len() as u64);
     log_trace!(body:bytes = body, len = body.len(); "read body");
 
     if error_on_status && status != 200 {
@@ -380,6 +401,7 @@ pub async fn send_request_get_lua_compatible_response_json(
     metrics.requests_count.increment();
     let lock = stats::tracker::Time::new(metrics.gep(|x| &x.requests_time));
 
+    count_tx_bytes(metrics, &request);
     let response = request.send().await.map_err(|e| map_send_error(url, e))?;
 
     let status = response.status().as_u16();
@@ -418,6 +440,7 @@ pub async fn send_request_get_lua_compatible_response_json(
         }
     };
 
+    metrics.rx_bytes.add(body.len() as u64);
     let body: serde_json::Value = match serde_json::from_slice(&body) {
         Ok(body) => body,
         Err(e) => {

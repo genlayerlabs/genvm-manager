@@ -7,8 +7,9 @@ name: branch / forward version to main
 # parallel trains (e.g. v0.3-dev and v0.6-dev) don't fight over main.
 #
 # main is protected, so the default GITHUB_TOKEN cannot push to it. We
-# push over SSH with a write deploy key (GENVM_CI_PRIVATE_KEY), which must
-# be on main's ruleset bypass list. The push is plain (non-force), so it
+# push over SSH with a write deploy key (GENVM_CI_PRIVATE_KEY of the
+# manager-push environment), which must be on main's ruleset bypass list.
+# The push is plain (non-force), so it
 # only succeeds on a real fast-forward and is rejected if the branches
 # have diverged.
 
@@ -29,13 +30,15 @@ concurrency:
 
 defaults:
   run:
-    shell: bash -x {0}
+    shell: bash -exo pipefail {0}
 
 jobs:
   forward:
+    environment: manager-push
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ssh-key: ${{ secrets.GENVM_CI_PRIVATE_KEY }}
           # Full history: a shallow checkout only has the version branch's
@@ -46,14 +49,17 @@ jobs:
       - name: Fast-forward main to latest dev branch
         run: |
           BRANCH="${GITHUB_REF_NAME}"
-          # Decide "latest" from main's active-versions (the authoritative
-          # alias), NOT the pushed branch's own copy — an older dev
-          # branch carries a stale active-versions and would otherwise try
-          # to drag main backwards once a newer train exists.
-          git show origin/main:.genvm-monorepo-root > /tmp/main-monorepo-root.json
-          LATEST="$(MONOREPO_ROOT=/tmp/main-monorepo-root.json python3 support/ci/branch-versions.py latest)"
-          if [ "$BRANCH" != "v${LATEST}-dev" ]; then
-            echo "Pushed branch ${BRANCH} is not the latest dev branch (v${LATEST}-dev); nothing to do"
+          # Decide the current manager train from main's `version` field (the
+          # authoritative alias), NOT the pushed branch's own copy — an older
+          # dev branch carries a stale version and would otherwise try to drag
+          # main backwards once a newer train exists.
+          # $RUNNER_TEMP, not /tmp: the runner wipes it between jobs, so nothing
+          # is left behind on a self-hosted box.
+          root_json="${RUNNER_TEMP}/main-monorepo-root.json"
+          git show origin/main:.genvm-monorepo-root > "$root_json"
+          MANAGER="$(MONOREPO_ROOT="$root_json" ./support/ci/run.sh tool branch-versions manager)"
+          if [ "$BRANCH" != "v${MANAGER}-dev" ]; then
+            echo "Pushed branch ${BRANCH} is not the latest dev branch (v${MANAGER}-dev); nothing to do"
             exit 0
           fi
           echo "Fast-forwarding main to ${GITHUB_SHA} (from ${BRANCH})"

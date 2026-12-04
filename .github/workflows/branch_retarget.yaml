@@ -5,14 +5,14 @@ name: branch / retarget main PRs to dev
 # (v<latest>-dev). When a PR is opened against main we retarget it to the
 # latest dev branch and leave an explanatory comment.
 #
-# pull_request_target is used so the workflow gets a write-scoped token
-# even for PRs from forks. We never check out or run the PR head code;
-# the checkout is of the trusted base branch only (to read
-# active-versions).
+# A fork PR gets a read-only token, so a maintainer retargets it by hand.
+# GitHub blocks pull_request_target on public repositories by default.
 
 on:
-  pull_request_target:
-    types: [opened, reopened]
+  pull_request:
+    # `synchronize`: GitHub sends no event while a PR has merge conflicts, so the
+    # push resolving them is the first chance to retarget
+    types: [opened, reopened, synchronize]
 
 permissions:
   contents: read
@@ -20,23 +20,30 @@ permissions:
 
 defaults:
   run:
-    shell: bash -x {0}
+    shell: bash -exo pipefail {0}
 
 jobs:
   retarget:
     # Cheap skip for the common case of PRs already targeting a dev /
     # version branch.
-    if: github.event.pull_request.base.ref == 'main'
+    if: >-
+      github.event.pull_request.base.ref == 'main'
+      && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      # The manager train is read from the default branch, not the PR's version bump
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
 
       - name: Retarget PR to latest dev branch
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          LATEST="$(python3 support/ci/branch-versions.py latest)"
-          DEV="v${LATEST}-dev"
+          MANAGER="$(./support/ci/run.sh tool branch-versions manager)"
+          DEV="v${MANAGER}-dev"
           PR="${{ github.event.pull_request.number }}"
 
           gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --base "$DEV"
@@ -44,6 +51,6 @@ jobs:
           gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$(cat <<EOF
           👋 This PR targeted \`main\`, so I've retargeted it to the latest dev branch \`${DEV}\`.
 
-          \`main\` is protected and is only an alias of the latest release branch (\`v${LATEST}-dev\`), kept in lockstep automatically. Active v${LATEST} work lands on \`${DEV}\`, which reaches \`v${LATEST}.x\` through the standing release-gate PR once the cross-repo E2E matrix is green.
+          \`main\` is protected and is only an alias of the latest development branch (\`${DEV}\`), kept in lockstep automatically. Active v${MANAGER} work lands there and reaches \`v${MANAGER}\` through the standing release-gate PR once the cross-repo E2E matrix is green.
           EOF
           )"
