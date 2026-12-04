@@ -205,6 +205,10 @@ _TRANSIENT_PATTERNS = tuple(
 		# `gh: Server Error (HTTP 500)` / `HTTP 502: Bad Gateway (https://...)`
 		r'^gh: .*\(http (?:500|502|503|504)\)$',
 		r'^http (?:500|502|503|504)\b',
+		# non-JSON (HTML) 5xx body: gh prints only the status
+		r'^gh: http (?:500|502|503|504)$',
+		# DNS and dial failures, reported without the url.Error prefix
+		r'^error connecting to \S+$',
 		# rate limiting: `gh: API rate limit exceeded ... (HTTP 403)`
 		r'^gh: (?:api )?rate limit exceeded\b',
 		r'^gh: you have exceeded a secondary rate limit\b',
@@ -213,6 +217,7 @@ _TRANSIENT_PATTERNS = tuple(
 		_NET_LINE + r'.*\bcontext deadline exceeded\b',
 		_NET_LINE + r'.*\bunexpected eof$',
 		_NET_LINE + r'.*\btls handshake timeout$',
+		_NET_LINE + r'.*\bhttp2: server sent goaway\b',
 	)
 )
 

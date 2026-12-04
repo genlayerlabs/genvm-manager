@@ -279,6 +279,7 @@ def post_check(head_sha: str, base: str, behind: int, *, stale: bool = False) ->
 			'--input',
 			body.name,
 			token=gh_common.manager_token(),
+			retry=method == 'PATCH',  # a replayed POST would add a second check-run
 		)
 
 

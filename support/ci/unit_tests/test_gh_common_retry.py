@@ -3,7 +3,7 @@ import subprocess
 import pytest
 
 import gh_common
-from tools import pr_branches
+from tools import pr_branches, rebase_watch
 
 
 def _r(returncode, stdout='', stderr=''):
@@ -21,6 +21,10 @@ def _r(returncode, stdout='', stderr=''):
 		'Get "https://api.github.com/x": read tcp 1.2.3.4:5->6.7.8.9:443: connection reset by peer',
 		'Post "https://api.github.com/x": unexpected EOF',
 		'Get "https://api.github.com/x": context deadline exceeded',
+		# non-JSON (HTML) 5xx body from GitHub's edge
+		'gh: HTTP 502',
+		'error connecting to api.github.com',
+		'Get "https://api.github.com/x": http2: server sent GOAWAY and closed the connection',
 	],
 )
 def test_transient(stderr):
@@ -79,3 +83,14 @@ def test_force_push_head_create_fails_when_sha_differs(monkeypatch):
 	monkeypatch.setattr(pr_branches.pr_branches_info, 'gh', _fake_gh(calls, responses))
 	with pytest.raises(SystemExit):
 		pr_branches.force_push_head('o/r', 'b', 'a' * 40, None)
+
+
+@pytest.mark.parametrize(('check_id', 'retry'), [(None, False), (7, True)])
+def test_rebase_watch_retries_only_the_check_run_update(monkeypatch, check_id, retry):
+	calls = []
+	monkeypatch.setattr(rebase_watch, 'existing_check_id', lambda _sha: check_id)
+	monkeypatch.setattr(rebase_watch, 'repo', lambda: 'o/r')
+	monkeypatch.setattr(rebase_watch.gh_common, 'manager_token', lambda: None)
+	monkeypatch.setattr(rebase_watch.gh_common, 'gh', _fake_gh(calls, [_r(0)]))
+	rebase_watch.post_check('a' * 40, 'v0.6-dev', 0)
+	assert calls[0][1].get('retry', True) is retry
