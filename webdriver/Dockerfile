@@ -1,4 +1,4 @@
-FROM debian:13.7
+FROM debian:13.8
 
 ENV PATH="/extra_path:${PATH}"
 ENV DEBIAN_FRONTEND=noninteractive
