@@ -21,8 +21,9 @@ name: GenVM full
 # Credentials: the ungated checks (`initial`, `check-executor-prs`, the plan) hold
 # no secret. The test cells and the release-pipeline test run PR-authored code, so
 # their jobs declare the `ci-credentials` environment (reusable workflows
-# `queue_test_cell`, `incl_release_build_test_cell_*`): the LLM, GCP and nix cache
-# secrets live only there, and its protection rules (required reviewer, deployment
+# `queue_test_cell`, `incl_release_build_test_cell_*`): the LLM, GCP and nix cache *push* (`NIX_CACHE_PUSH_TOKEN`)
+# secrets live only there (the read-only `NIX_CACHE_PULL_TOKEN` stays a repository
+# secret for the audit and docs jobs), and its protection rules (required reviewer, deployment
 # branches) are enforced by GitHub outside this PR-editable file. A `ci-safe` or
 # marker label in this file is no boundary, since the PR can edit the file. See
 # docs/contributing/howto/releasing/promote.md, Credentials.
