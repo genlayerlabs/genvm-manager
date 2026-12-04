@@ -64,7 +64,8 @@ def test_force_push_head_create_422_with_matching_sha(monkeypatch):
 	]
 	monkeypatch.setattr(pr_branches.pr_branches_info, 'gh', _fake_gh(calls, responses))
 	assert pr_branches.force_push_head('o/r', 'b', sha, None) == 'created'
-	assert calls[0][1]['retry'] is False
+	# the force-update PATCH is idempotent, so it keeps the transient retry
+	assert calls[0][1].get('retry', True) is True
 	assert calls[1][1]['retry'] is False
 
 

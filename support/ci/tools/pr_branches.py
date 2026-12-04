@@ -27,7 +27,6 @@ def force_push_head(repo: str, branch: str, sha: str, token: str | None) -> str:
 		'force=true',
 		token=token,
 		check=False,
-		retry=False,
 	)
 	if updated.returncode == 0:
 		return 'updated'
