@@ -17,9 +17,9 @@ import {
 	createEgressProfile,
 	egressProxyArgs,
 	startEgressProxy,
-} from './egress-proxy.js';
-import { renderPageWithBrowser } from './render.js';
-import { Semaphore } from './semaphore.js';
+} from './egress-proxy.ts';
+import { renderPageWithBrowser } from './render.ts';
+import { Semaphore } from './semaphore.ts';
 
 const executablePath = process.env.GVM_WEBDRIVER_CHROME_EXECUTABLE;
 

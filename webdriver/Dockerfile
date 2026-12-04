@@ -1,4 +1,4 @@
-FROM debian:12.10
+FROM debian:13.7
 
 ENV PATH="/extra_path:${PATH}"
 ENV DEBIAN_FRONTEND=noninteractive
@@ -20,14 +20,13 @@ RUN \
         gnupg \
         ca-certificates \
         fonts-liberation \
-        libappindicator3-1 \
-        libasound2 \
-        libatk-bridge2.0-0 \
-        libatk1.0-0 \
-        libcups2 \
+        libasound2t64 \
+        libatk-bridge2.0-0t64 \
+        libatk1.0-0t64 \
+        libcups2t64 \
         libdbus-1-3 \
         libdrm2 \
-        libgtk-3-0 \
+        libgtk-3-0t64 \
         libnspr4 \
         libnss3 \
         libx11-xcb1 \

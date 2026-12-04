@@ -3,8 +3,8 @@ import { once } from 'node:events';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ipIsBad, resolveHost } from './ssrf.js';
-import * as logger from './logging.js';
+import { ipIsBad, resolveHost } from './ssrf.ts';
+import * as logger from './logging.ts';
 
 interface ProxyOptions {
 	resolve?: (host: string) => Promise<string[]>;

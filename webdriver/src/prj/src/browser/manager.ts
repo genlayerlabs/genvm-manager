@@ -1,8 +1,8 @@
 import type * as pup from 'puppeteer-core';
 import { setTimeout as delay } from 'node:timers/promises';
-import * as logger from '../logging.js';
-import { formatDurationMs } from '../duration.js';
-import type * as browser from './index.js';
+import * as logger from '../logging.ts';
+import { formatDurationMs } from '../duration.ts';
+import type * as browser from './index.ts';
 
 export class BrowserHolder {
 	browser: pup.Browser;
@@ -69,12 +69,16 @@ export class RotatingManager implements browser.Manager {
 	private readonly stopper = new AbortController();
 	private readonly now: () => number;
 	private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
+	private readonly options: Options;
+	private readonly initialMemoryMB: number | undefined;
 
 	private constructor(
-		private readonly options: Options,
+		options: Options,
 		holder: BrowserHolder,
-		private readonly initialMemoryMB: number | undefined,
+		initialMemoryMB: number | undefined,
 	) {
+		this.options = options;
+		this.initialMemoryMB = initialMemoryMB;
 		this.holder = holder;
 		this.now = options.now ?? Date.now;
 		this.sleep =

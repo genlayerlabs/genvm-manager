@@ -215,9 +215,10 @@ impl<T, R, E> UserVM<T, R, E> {
     }
 }
 
-pub const DEFAULT_LUA_SER_OPTIONS: mlua::SerializeOptions = mlua::SerializeOptions::new()
-    .serialize_none_to_null(false)
-    .serialize_unit_to_null(false);
+pub const DEFAULT_LUA_SER_OPTIONS: mlua::serde::SerializeOptions =
+    mlua::serde::SerializeOptions::new()
+        .serialize_none_to_null(false)
+        .serialize_unit_to_null(false);
 
 pub async fn load_script<P>(vm: &mlua::Lua, path: P) -> anyhow::Result<()>
 where

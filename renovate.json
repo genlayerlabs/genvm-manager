@@ -4,29 +4,63 @@
     "config:recommended",
     "group:recommended",
     "helpers:pinGitHubActionDigests",
-    "group:allNonMajor",
     "group:githubArtifactActions",
     "group:rust-analyzerMonorepo",
     "group:rust-futuresMonorepo",
     "group:rust-wasm-bindgenMonorepo"
   ],
+  "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 2,
   "packageRules": [
     {
-      "description": "Automerge patch updates to the Cargo fuzzing dependency",
+      "description": "One PR per ecosystem for non-breaking updates",
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "groupName": "{{manager}} non-major",
+      "groupSlug": "{{manager}}-non-major"
+    },
+    {
+      "description": "0.x minors are breaking: 1 PR each",
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "/^v?0\\./",
+      "groupName": null
+    },
+    {
+      "description": "Shared with the executor crates; bump together with the executors",
+      "matchPackageNames": ["num-bigint", "primitive-types"],
       "matchManagers": ["cargo"],
-      "matchDepTypes": ["dev-dependencies"],
-      "matchPackageNames": ["afl"],
-      "matchUpdateTypes": ["patch"],
-      "groupName": "Cargo fuzzing patches",
-      "groupSlug": "cargo-fuzzing-patches",
-      "automerge": true
+      "enabled": false
+    },
+    {
+      "description": "0.13 replaces the bundled webpki roots with the platform verifier",
+      "matchPackageNames": ["reqwest"],
+      "allowedVersions": "<0.13"
+    },
+    {
+      "description": "Track the Node major the webdriver image runs",
+      "matchPackageNames": ["@types/node"],
+      "allowedVersions": "<25"
+    },
+    {
+      "description": "Track the dev shell's python312",
+      "matchDatasources": ["python-version"],
+      "allowedVersions": "<3.13"
+    },
+    {
+      "description": "Our own actions, pinned to branch commits without a release date",
+      "matchPackageNames": ["genlayerlabs/github-actions"],
+      "minimumReleaseAge": null
     }
   ],
   "vulnerabilityAlerts": {
-    "enabled": true
+    "enabled": true,
+    "minimumReleaseAge": null
   },
   "osvVulnerabilityAlerts": true,
-  "dependencyDashboard": true,
-  "rebaseWhen": "never",
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "rebaseWhen": "conflicted",
   "automerge": false
 }
