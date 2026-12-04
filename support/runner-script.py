@@ -432,7 +432,8 @@ def run_mirror_to_gcs(args):
 		upload_object = upload_template.format(name=name, filename=filename)
 		public_url = f'https://storage.googleapis.com/{args.bucket}/{upload_object}'
 
-		if public_url in dep.get('alternative_urls', []):
+		already_mirrored = public_url in dep.get('alternative_urls', [])
+		if already_mirrored and not args.force:
 			continue
 
 		if dry_run:
@@ -465,10 +466,9 @@ def run_mirror_to_gcs(args):
 			with urllib.request.urlopen(req) as resp:
 				resp.read()
 
-			if 'alternative_urls' not in dep:
-				dep['alternative_urls'] = []
-			dep['alternative_urls'].append(public_url)
-			modified = True
+			if not already_mirrored:
+				dep.setdefault('alternative_urls', []).append(public_url)
+				modified = True
 
 			print(f'info: done {name}')
 		except Exception as e:
