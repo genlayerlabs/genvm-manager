@@ -1,6 +1,7 @@
 import asyncio
 import collections.abc
 import contextlib
+import copy
 import pickle
 import socket
 from pathlib import Path
@@ -38,9 +39,20 @@ class MockStorage:
 	"""
 
 	_storages: dict[Address, dict[bytes, dict[int, bytearray]]]
+	_finalized: dict[Address, dict[bytes, dict[int, bytearray]]] | None = None
 
 	def __init__(self):
 		self._storages = {}
+		self._finalized = None
+
+	def pin_finalized(self) -> None:
+		"""
+		Freezes the current contents as what `LATEST_FINALIZED` reads see.
+
+		Later writes only reach the decided view, so a test can make the two
+		views disagree. Until this is called both views are the same state.
+		"""
+		self._finalized = copy.deepcopy(self._storages)
 
 	def load(
 		self,
@@ -59,9 +71,22 @@ class MockStorage:
 	def slots(self, account: Address) -> collections.abc.Iterable[bytes]:
 		return self._storages.get(account, {}).keys()
 
-	def read(self, account: Address, slot: bytes, index: int, le: int) -> bytes:
+	def read(
+		self,
+		account: Address,
+		slot: bytes,
+		index: int,
+		le: int,
+		view: public_abi.StorageView = public_abi.StorageView.LATEST_DECIDED,
+	) -> bytes:
+		"""
+		`DEFAULT` reads the decided view, as the host does for an unresolved view.
+		"""
 		assert index + le <= SLOT_SIZE, 'read past the end of the slot'
-		pages = self._pages(account, slot)
+		if view == public_abi.StorageView.LATEST_FINALIZED and self._finalized is not None:
+			pages = self._finalized.get(account, {}).get(slot, {})
+		else:
+			pages = self._pages(account, slot)
 		res = bytearray(le)
 		at = 0
 		for page_no, offset, take in _spans(index, le):
@@ -312,7 +337,7 @@ class MockHost(IHost):
 		le: int,
 	) -> bytes:
 		assert self.storage is not None
-		return self.storage.read(Address(address), slot, offset, le)
+		return self.storage.read(Address(address), slot, offset, le, mode)
 
 	async def resolve_call_contract_executor(
 		self,

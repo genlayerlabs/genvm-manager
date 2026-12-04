@@ -55,6 +55,17 @@ particular line, since every line released so far is semver major ``0``.
 Executor lines carry the payload without reading it; only the manager decodes
 it.
 
+Storage View
+============
+
+``storage_read`` and ``resolve_call_contract_executor`` carry a storage view.
+``DEFAULT`` (0) is a sentinel meaning that no view was chosen, not a third view
+of the chain: a host must serve it exactly as ``LATEST_DECIDED``. An executor
+resolves it where it can (a nested call inherits its caller's view) and may
+forward it unresolved; it must not branch on it as though it selected other
+data, and every executor line treats it the same way, so the same run reads the
+same chain state on any line.
+
 Connection Hello Data
 ~~~~~~~~~~~~~~~~~~~~~
 
