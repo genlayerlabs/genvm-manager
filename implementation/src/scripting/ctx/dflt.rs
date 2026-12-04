@@ -110,7 +110,7 @@ pub fn create_global(
 
     dflt.set(
         "base64_encode",
-        vm.create_function(|vm: &mlua::Lua, data: mlua::String| {
+        vm.create_function(|vm: &mlua::Lua, data: mlua::LuaString| {
             let encoded = base64::prelude::BASE64_STANDARD.encode(data.as_bytes());
 
             Ok(vm.create_string(encoded))
@@ -119,7 +119,7 @@ pub fn create_global(
 
     dflt.set(
         "json_parse",
-        vm.create_function(|vm: &mlua::Lua, data: mlua::String| {
+        vm.create_function(|vm: &mlua::Lua, data: mlua::LuaString| {
             let data: serde_json::Value = serde_json::from_slice(&data.as_bytes())
                 .map_user_error(ErrorKind::DESERIALIZING, true)
                 .map_err(scripting::anyhow_to_lua_error)?;
@@ -141,7 +141,7 @@ pub fn create_global(
 
     dflt.set(
         "base64_decode",
-        vm.create_function(|vm: &mlua::Lua, data: mlua::String| {
+        vm.create_function(|vm: &mlua::Lua, data: mlua::LuaString| {
             let decoded = base64::prelude::BASE64_STANDARD
                 .decode(data.as_bytes())
                 .map_user_error(ErrorKind::DESERIALIZING, true)
@@ -154,7 +154,7 @@ pub fn create_global(
     dflt.set(
         "split_url",
         vm.create_function(
-            |vm: &mlua::Lua, url: mlua::String| -> mlua::Result<mlua::Value> {
+            |vm: &mlua::Lua, url: mlua::LuaString| -> mlua::Result<mlua::Value> {
                 let url_str = url.to_str()?;
                 let url = match reqwest::Url::parse(&url_str) {
                     Ok(url) => url,
@@ -192,7 +192,7 @@ pub fn create_global(
 
     dflt.set(
         "url_encode",
-        vm.create_function(|vm: &mlua::Lua, data: mlua::String| {
+        vm.create_function(|vm: &mlua::Lua, data: mlua::LuaString| {
             let encoded =
                 url::form_urlencoded::byte_serialize(&data.as_bytes()).collect::<String>();
             vm.create_string(encoded)
@@ -201,7 +201,7 @@ pub fn create_global(
 
     dflt.set(
         "filter_text",
-        vm.create_function(|vm: &mlua::Lua, data: (mlua::String, mlua::Value)| {
+        vm.create_function(|vm: &mlua::Lua, data: (mlua::LuaString, mlua::Value)| {
             let vals: Vec<super::filters::TextFilter> = vm.from_value(data.1)?;
             let res = super::filters::apply_filters(&data.0.to_str()?, &vals);
             vm.create_string(res)
@@ -210,14 +210,14 @@ pub fn create_global(
 
     dflt.set(
         "escape_html",
-        vm.create_function(|vm: &mlua::Lua, data: mlua::String| {
+        vm.create_function(|vm: &mlua::Lua, data: mlua::LuaString| {
             vm.create_string(super::filters::escape_html(&data.as_bytes()))
         })?,
     )?;
 
     dflt.set(
         "filter_image",
-        vm.create_function(|vm: &mlua::Lua, data: (mlua::String, mlua::Value)| {
+        vm.create_function(|vm: &mlua::Lua, data: (mlua::LuaString, mlua::Value)| {
             let vals: Vec<super::filters::ImageFilter> = vm.from_value(data.1)?;
             let res = super::filters::apply_image_filters(&data.0.as_bytes(), &vals)
                 .map_err(scripting::anyhow_to_lua_error)?;
@@ -283,12 +283,12 @@ pub fn create_global(
         )?,
     )?;
 
-    use rand::TryRngCore;
+    use rand::TryRng;
 
     // All hashes return raw digest bytes.
     dflt.set(
         "sha2_256",
-        vm.create_function(|vm: &mlua::Lua, data: mlua::String| {
+        vm.create_function(|vm: &mlua::Lua, data: mlua::LuaString| {
             let digest = ring::digest::digest(&ring::digest::SHA256, &data.as_bytes());
             vm.create_string(digest.as_ref())
         })?,
@@ -296,7 +296,7 @@ pub fn create_global(
 
     dflt.set(
         "sha3_256",
-        vm.create_function(|vm: &mlua::Lua, data: mlua::String| {
+        vm.create_function(|vm: &mlua::Lua, data: mlua::LuaString| {
             use sha3::Digest as _;
             let digest = sha3::Sha3_256::digest(data.as_bytes());
             vm.create_string(digest.as_slice())
@@ -305,7 +305,7 @@ pub fn create_global(
 
     dflt.set(
         "keccak256",
-        vm.create_function(|vm: &mlua::Lua, data: mlua::String| {
+        vm.create_function(|vm: &mlua::Lua, data: mlua::LuaString| {
             use sha3::Digest as _;
             let digest = sha3::Keccak256::digest(data.as_bytes());
             vm.create_string(digest.as_slice())
@@ -320,7 +320,7 @@ pub fn create_global(
     dflt.set(
         "random_bytes",
         vm.create_function(|vm: &mlua::Lua, length: usize| {
-            let mut rng = rand::rngs::OsRng;
+            let mut rng = rand::rngs::SysRng;
             let mut bytes = vec![0u8; length];
             rng.try_fill_bytes(&mut bytes)
                 .map_err(|x| scripting::anyhow_to_lua_error(x.into()))?;
@@ -331,7 +331,7 @@ pub fn create_global(
     dflt.set(
         "random_float",
         vm.create_function(|_: &mlua::Lua, _: ()| {
-            let mut rng = rand::rngs::OsRng;
+            let mut rng = rand::rngs::SysRng;
             let float_size = 64;
             let precision = 52 + 1;
             let scale = 1.0 / ((1u64 << precision) as f64);
@@ -378,7 +378,7 @@ mod tests {
         let dflt = dflt_table(&vm);
         let hash: mlua::Function = dflt.get(name).unwrap();
         let input = vm.create_string(input).unwrap();
-        let digest: mlua::String = hash.call(input).unwrap();
+        let digest: mlua::LuaString = hash.call(input).unwrap();
         hex::encode(digest.as_bytes())
     }
 
@@ -386,7 +386,7 @@ mod tests {
         let vm = mlua::Lua::new();
         let dflt = dflt_table(&vm);
         let escape: mlua::Function = dflt.get("escape_html").unwrap();
-        let out: mlua::String = escape.call(vm.create_string(input).unwrap()).unwrap();
+        let out: mlua::LuaString = escape.call(vm.create_string(input).unwrap()).unwrap();
         out.as_bytes().to_vec()
     }
 
