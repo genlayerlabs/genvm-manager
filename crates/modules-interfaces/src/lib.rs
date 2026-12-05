@@ -31,10 +31,87 @@ pub enum GenericValue {
     Bool(bool),
     Str(String),
     Bytes(#[serde(with = "serde_bytes")] Vec<u8>),
-    Number(f64),
+    Number(#[serde(with = "integer_serde")] num_bigint::BigInt),
     Map(BTreeMap<String, GenericValue>),
     Array(Vec<GenericValue>),
 }
+
+/// Serde for the integer inside [`GenericValue::Number`]: a plain JSON
+/// integer when it fits `i64`/`u64`/`i128`/`u128`, an error otherwise.
+/// Floats are accepted only when integral, so non-integers are rejected
+/// where they enter instead of being converted.
+mod integer_serde {
+    use num_bigint::BigInt;
+    use serde::{de, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(v: &BigInt, s: S) -> std::result::Result<S::Ok, S::Error> {
+        use num_traits::ToPrimitive;
+        if let Some(i) = v.to_i64() {
+            s.serialize_i64(i)
+        } else if let Some(u) = v.to_u64() {
+            s.serialize_u64(u)
+        } else if let Some(i) = v.to_i128() {
+            s.serialize_i128(i)
+        } else if let Some(u) = v.to_u128() {
+            s.serialize_u128(u)
+        } else {
+            Err(serde::ser::Error::custom(format!(
+                "integer {v} is out of range for this serialization format"
+            )))
+        }
+    }
+
+    struct V;
+
+    impl de::Visitor<'_> for V {
+        type Value = BigInt;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("an integer")
+        }
+
+        fn visit_i64<E: de::Error>(self, v: i64) -> std::result::Result<BigInt, E> {
+            Ok(v.into())
+        }
+
+        fn visit_u64<E: de::Error>(self, v: u64) -> std::result::Result<BigInt, E> {
+            Ok(v.into())
+        }
+
+        fn visit_i128<E: de::Error>(self, v: i128) -> std::result::Result<BigInt, E> {
+            Ok(v.into())
+        }
+
+        fn visit_u128<E: de::Error>(self, v: u128) -> std::result::Result<BigInt, E> {
+            Ok(v.into())
+        }
+
+        fn visit_f64<E: de::Error>(self, v: f64) -> std::result::Result<BigInt, E> {
+            if v.is_finite() && v.fract() == 0.0 {
+                num_traits::FromPrimitive::from_f64(v)
+                    .ok_or_else(|| E::custom(format!("number {v} is not an integer")))
+            } else {
+                Err(E::custom(format!("number {v} is not an integer")))
+            }
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<BigInt, D::Error> {
+        d.deserialize_any(V)
+    }
+}
+
+/// A number that is not an integer; calldata has no float type.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NotAnInteger(pub String);
+
+impl std::fmt::Display for NotAnInteger {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "number {} is not an integer", self.0)
+    }
+}
+
+impl std::error::Error for NotAnInteger {}
 
 impl From<String> for GenericValue {
     fn from(value: String) -> Self {
@@ -42,27 +119,26 @@ impl From<String> for GenericValue {
     }
 }
 
-impl From<i32> for GenericValue {
-    fn from(value: i32) -> Self {
-        GenericValue::Number(value as f64)
-    }
+macro_rules! from_int {
+    ($($t:ty),*) => {$(
+        impl From<$t> for GenericValue {
+            fn from(value: $t) -> Self {
+                GenericValue::Number(value.into())
+            }
+        }
+    )*};
 }
 
-impl From<u16> for GenericValue {
-    fn from(value: u16) -> Self {
-        GenericValue::Number(value as f64)
-    }
-}
+from_int!(i32, u16, u32, i64, u64);
 
-impl From<f64> for GenericValue {
-    fn from(value: f64) -> Self {
-        GenericValue::Number(value)
-    }
-}
+impl TryFrom<f64> for GenericValue {
+    type Error = NotAnInteger;
 
-impl From<u32> for GenericValue {
-    fn from(value: u32) -> Self {
-        GenericValue::Number(value as f64)
+    fn try_from(value: f64) -> std::result::Result<Self, Self::Error> {
+        match num_traits::FromPrimitive::from_f64(value) {
+            Some(n) if value.fract() == 0.0 => Ok(GenericValue::Number(n)),
+            _ => Err(NotAnInteger(value.to_string())),
+        }
     }
 }
 
@@ -78,20 +154,35 @@ impl From<Vec<u8>> for GenericValue {
     }
 }
 
-impl From<serde_json::Value> for GenericValue {
-    fn from(value: serde_json::Value) -> Self {
-        match value {
+impl TryFrom<serde_json::Value> for GenericValue {
+    type Error = NotAnInteger;
+
+    fn try_from(value: serde_json::Value) -> std::result::Result<Self, Self::Error> {
+        Ok(match value {
             serde_json::Value::Null => GenericValue::Null,
             serde_json::Value::Bool(x) => GenericValue::Bool(x),
-            serde_json::Value::Number(number) => GenericValue::Number(number.as_f64().unwrap()),
-            serde_json::Value::String(s) => GenericValue::Str(s),
-            serde_json::Value::Array(values) => {
-                GenericValue::Array(values.into_iter().map(Into::into).collect())
+            serde_json::Value::Number(n) => {
+                if let Some(i) = n.as_i64() {
+                    GenericValue::Number(i.into())
+                } else if let Some(u) = n.as_u64() {
+                    GenericValue::Number(u.into())
+                } else {
+                    return Err(NotAnInteger(n.to_string()));
+                }
             }
-            serde_json::Value::Object(map) => GenericValue::Map(BTreeMap::from_iter(
-                map.into_iter().map(|(k, v)| (k, v.into())),
-            )),
-        }
+            serde_json::Value::String(s) => GenericValue::Str(s),
+            serde_json::Value::Array(values) => GenericValue::Array(
+                values
+                    .into_iter()
+                    .map(TryInto::try_into)
+                    .collect::<std::result::Result<_, _>>()?,
+            ),
+            serde_json::Value::Object(map) => GenericValue::Map(
+                map.into_iter()
+                    .map(|(k, v)| Ok((k, v.try_into()?)))
+                    .collect::<std::result::Result<_, NotAnInteger>>()?,
+            ),
+        })
     }
 }
 
@@ -103,11 +194,16 @@ impl GenericValue {
         }
     }
 
-    pub fn as_num(&self) -> Option<f64> {
+    pub fn as_int(&self) -> Option<&num_bigint::BigInt> {
         match self {
-            GenericValue::Number(s) => Some(*s),
+            GenericValue::Number(n) => Some(n),
             _ => None,
         }
+    }
+
+    /// The integer as an `i64`, `None` if this is not a number or does not fit.
+    pub fn as_i64(&self) -> Option<i64> {
+        num_traits::ToPrimitive::to_i64(self.as_int()?)
     }
 }
 
@@ -122,14 +218,7 @@ impl<W: Writer> Encode<W> for GenericValue {
             GenericValue::Bool(v) => enc.push_bool(*v),
             GenericValue::Str(s) => enc.push_str(s),
             GenericValue::Bytes(b) => enc.push_bytes(b),
-            GenericValue::Number(f) => {
-                let i = *f as i64;
-                assert!(
-                    i as f64 == *f,
-                    "GenericValue::Number({f}) is not an exact integer, cannot encode as bigint"
-                );
-                enc.push_i64(i)
-            }
+            GenericValue::Number(n) => enc.push_bigint(n),
             GenericValue::Map(map) => {
                 enc.start_map(map.len() as u64)?;
                 for (k, v) in map {
@@ -177,11 +266,7 @@ impl Decode for GenericValue {
                 self,
                 value: &num_bigint::BigInt,
             ) -> std::result::Result<GenericValue, CalldataError> {
-                use num_traits::ToPrimitive;
-                let f = value.to_f64().ok_or_else(|| {
-                    CalldataError::Custom(format!("bigint {value} cannot be represented as f64"))
-                })?;
-                Ok(GenericValue::Number(f))
+                Ok(GenericValue::Number(value.clone()))
             }
 
             fn visit_bigint_owned(
@@ -192,11 +277,11 @@ impl Decode for GenericValue {
             }
 
             fn visit_i64(self, value: i64) -> std::result::Result<GenericValue, CalldataError> {
-                Ok(GenericValue::Number(value as f64))
+                Ok(GenericValue::Number(value.into()))
             }
 
             fn visit_u64(self, value: u64) -> std::result::Result<GenericValue, CalldataError> {
-                Ok(GenericValue::Number(value as f64))
+                Ok(GenericValue::Number(value.into()))
             }
 
             fn visit_seq<A: SeqAccess>(
@@ -811,8 +896,36 @@ pub mod web {
 pub struct HostData {
     pub node_address: String,
     pub tx_id: String,
-    #[serde(flatten)]
+    #[serde(flatten, deserialize_with = "integer_only_json_map")]
     pub rest: serde_json::Map<String, serde_json::Value>,
+}
+
+/// Rejects, while deserializing, any number that calldata cannot carry (floats,
+/// anything outside `i64`/`u64`), so an invalid `HostData` cannot be built from
+/// input and encoding it never needs a fallback.
+fn integer_only_json_map<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<serde_json::Map<String, serde_json::Value>, D::Error> {
+    fn walk(v: &serde_json::Value, path: &str) -> std::result::Result<(), String> {
+        match v {
+            serde_json::Value::Number(n) if !(n.is_i64() || n.is_u64()) => Err(format!(
+                "host_data{path}: number {n} is not an integer in i64/u64 range"
+            )),
+            serde_json::Value::Array(a) => a
+                .iter()
+                .enumerate()
+                .try_for_each(|(i, x)| walk(x, &format!("{path}[{i}]"))),
+            serde_json::Value::Object(m) => m
+                .iter()
+                .try_for_each(|(k, x)| walk(x, &format!("{path}.{k}"))),
+            _ => Ok(()),
+        }
+    }
+    let map = <serde_json::Map<String, serde_json::Value> as serde::Deserialize>::deserialize(d)?;
+    for (k, v) in &map {
+        walk(v, &format!(".{k}")).map_err(serde::de::Error::custom)?;
+    }
+    Ok(map)
 }
 
 #[derive(
@@ -874,10 +987,16 @@ fn calldata_to_json(
         genlayer_calldata::Value::Bool(b) => Ok(serde_json::Value::Bool(b)),
         genlayer_calldata::Value::Number(n) => {
             use num_traits::ToPrimitive;
-            let i = n.to_i64().ok_or_else(|| {
-                CalldataError::Custom(format!("bigint {n} cannot be represented as i64"))
-            })?;
-            Ok(serde_json::Value::Number(serde_json::Number::from(i)))
+            // Same range `encode_json_value` produces: i64 and u64.
+            if let Some(i) = n.to_i64() {
+                Ok(serde_json::Value::Number(serde_json::Number::from(i)))
+            } else if let Some(u) = n.to_u64() {
+                Ok(serde_json::Value::Number(serde_json::Number::from(u)))
+            } else {
+                Err(CalldataError::Custom(format!(
+                    "bigint {n} cannot be represented as i64 or u64"
+                )))
+            }
         }
         genlayer_calldata::Value::Str(s) => Ok(serde_json::Value::String(s)),
         genlayer_calldata::Value::Bytes(_) => Err(CalldataError::Custom(
@@ -957,9 +1076,11 @@ fn encode_json_value<W: Writer>(
             } else if let Some(u) = n.as_u64() {
                 enc.push_u64(u)
             } else {
-                panic!(
-                    "serde_json::Number({n}) cannot be represented as integer for calldata encoding"
-                );
+                // Unreachable for deserialized `HostData` (its `rest` is
+                // validated there). Calldata has no float type and the writer
+                // error cannot carry a message, so null is the only
+                // non-panicking encoding for a hand-built invalid value.
+                enc.push_null()
             }
         }
         serde_json::Value::String(s) => enc.push_str(s),
@@ -1013,5 +1134,83 @@ impl<W: Writer> Encode<W> for HostData {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod number_tests {
+    use super::*;
+    use num_bigint::BigInt;
+
+    fn big(s: &str) -> BigInt {
+        s.parse().unwrap()
+    }
+
+    fn encoded(v: &GenericValue) -> genlayer_calldata::Value {
+        genlayer_calldata::to_value(v)
+    }
+
+    #[test]
+    fn integers_round_trip_exactly_at_any_size() {
+        for s in [
+            "404",
+            "9007199254740993",     // 2^53 + 1, not an f64
+            "9223372036854775808",  // 2^63: used to become i64::MAX
+            "18446744073709551616", // 2^64: used to panic
+            "-18446744073709551617",
+            "340282366920938463463374607431768211456",
+        ] {
+            let v = GenericValue::Number(big(s));
+            match encoded(&v) {
+                genlayer_calldata::Value::Number(n) => assert_eq!(n, big(s)),
+                other => panic!("unexpected {other:?}"),
+            }
+            let bytes = genlayer_calldata::encode_obj(&v);
+            let back: GenericValue = genlayer_calldata::decode_obj(&bytes).unwrap();
+            assert_eq!(back.as_int(), Some(&big(s)));
+        }
+    }
+
+    #[test]
+    fn serde_round_trip_keeps_integers_as_numbers() {
+        let v = GenericValue::Number(BigInt::from(u64::MAX));
+        let json = serde_json::to_string(&v).unwrap();
+        assert_eq!(json, u64::MAX.to_string());
+        let back: GenericValue = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.as_int(), Some(&BigInt::from(u64::MAX)));
+    }
+
+    #[test]
+    fn non_integers_are_rejected_at_the_boundary() {
+        assert!(serde_json::from_str::<GenericValue>("1.5").is_err());
+        assert!(GenericValue::try_from(1.5_f64).is_err());
+        assert!(GenericValue::try_from(f64::NAN).is_err());
+        assert!(GenericValue::try_from(f64::INFINITY).is_err());
+        assert!(GenericValue::try_from(serde_json::json!({"a": [1.5]})).is_err());
+        assert_eq!(GenericValue::try_from(2.0_f64).unwrap().as_i64(), Some(2));
+        assert_eq!(
+            GenericValue::try_from(serde_json::json!(u64::MAX))
+                .unwrap()
+                .as_int(),
+            Some(&BigInt::from(u64::MAX))
+        );
+    }
+
+    #[test]
+    fn host_data_u64_is_symmetric_and_floats_are_rejected() {
+        let hd: HostData = serde_json::from_str(
+            r#"{"node_address":"a","tx_id":"b","big":18446744073709551615,"neg":-5}"#,
+        )
+        .unwrap();
+        let json = calldata_to_json(genlayer_calldata::to_value(&hd)).unwrap();
+        assert_eq!(json["big"], serde_json::json!(u64::MAX));
+        assert_eq!(json["neg"], serde_json::json!(-5));
+
+        for bad in [
+            r#"{"node_address":"a","tx_id":"b","x":1.5}"#,
+            r#"{"node_address":"a","tx_id":"b","x":{"y":[1e400]}}"#,
+        ] {
+            assert!(serde_json::from_str::<HostData>(bad).is_err(), "{bad}");
+        }
     }
 }

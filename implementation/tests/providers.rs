@@ -28,9 +28,9 @@ fn is_overloaded(e: &anyhow::Error) -> bool {
         return true;
     }
 
-    match e.ctx.get("status").and_then(|x| x.as_num()) {
+    match e.ctx.get("status").and_then(|x| x.as_i64()) {
         None => false,
-        Some(status) => [408, 503, 429, 504, 529].contains(&(status as i32)),
+        Some(status) => [408i64, 503, 429, 504, 529].contains(&status),
     }
 }
 

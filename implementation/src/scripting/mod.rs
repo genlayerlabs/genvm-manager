@@ -344,7 +344,7 @@ pub async fn send_request_get_lua_compatible_response_bytes(
                 fatal: true,
                 ctx: BTreeMap::from([
                     ("url".to_owned(), GenericValue::Str(url.to_owned())),
-                    ("status".to_string(), GenericValue::Number(status.into())),
+                    ("status".to_string(), GenericValue::from(status)),
                     ("rust_error".to_owned(), GenericValue::Str(e.to_string())),
                     (
                         "headers".to_owned(),
@@ -369,7 +369,7 @@ pub async fn send_request_get_lua_compatible_response_bytes(
             fatal: true,
             ctx: BTreeMap::from([
                 ("url".to_owned(), GenericValue::Str(url.to_owned())),
-                ("status".to_string(), GenericValue::Number(status.into())),
+                ("status".to_string(), GenericValue::from(status)),
                 (
                     "headers".to_owned(),
                     GenericValue::Map(BTreeMap::from_iter(
@@ -424,7 +424,7 @@ pub async fn send_request_get_lua_compatible_response_json(
                 fatal: true,
                 ctx: BTreeMap::from([
                     ("url".to_owned(), GenericValue::Str(url.to_owned())),
-                    ("status".to_string(), GenericValue::Number(status.into())),
+                    ("status".to_string(), GenericValue::from(status)),
                     ("rust_error".to_owned(), GenericValue::Str(e.to_string())),
                     (
                         "headers".to_owned(),
@@ -449,7 +449,7 @@ pub async fn send_request_get_lua_compatible_response_json(
                 fatal: true,
                 ctx: BTreeMap::from([
                     ("url".to_owned(), GenericValue::Str(url.to_owned())),
-                    ("status".to_string(), GenericValue::Number(status.into())),
+                    ("status".to_string(), GenericValue::from(status)),
                     ("rust_error".to_owned(), GenericValue::Str(e.to_string())),
                     (
                         "headers".to_owned(),
@@ -467,24 +467,29 @@ pub async fn send_request_get_lua_compatible_response_json(
     };
 
     log_trace!(body:serde = body; "read body");
-
     if error_on_status && status != 200 {
+        let mut ctx = BTreeMap::from([
+            ("url".to_owned(), GenericValue::Str(url.to_owned())),
+            ("status".to_string(), GenericValue::from(status)),
+            (
+                "headers".to_owned(),
+                GenericValue::Map(BTreeMap::from_iter(
+                    new_headers
+                        .into_iter()
+                        .map(|(k, v)| (k, GenericValue::Bytes(v.to_vec()))),
+                )),
+            ),
+        ]);
+        // Calldata has no float type: a body with a non-integer number cannot
+        // be carried, so the error keeps its status and says why the body is gone
+        match GenericValue::try_from(body) {
+            Ok(body) => ctx.insert("body".to_owned(), body),
+            Err(e) => ctx.insert("body_error".to_owned(), GenericValue::Str(e.to_string())),
+        };
         return Err(ModuleError {
             causes: vec![common::ErrorKind::STATUS_NOT_OK.into()],
             fatal: true,
-            ctx: BTreeMap::from([
-                ("url".to_owned(), GenericValue::Str(url.to_owned())),
-                ("status".to_string(), GenericValue::Number(status.into())),
-                (
-                    "headers".to_owned(),
-                    GenericValue::Map(BTreeMap::from_iter(
-                        new_headers
-                            .into_iter()
-                            .map(|(k, v)| (k, GenericValue::Bytes(v.to_vec()))),
-                    )),
-                ),
-                ("body".to_owned(), body.into()),
-            ]),
+            ctx,
         }
         .into());
     }
