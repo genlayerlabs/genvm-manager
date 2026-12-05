@@ -116,7 +116,7 @@ jobs:
 
       - name: Push to nix cache
         if: ${{ !cancelled() }}
-        uses: genlayerlabs/github-actions/nix-cache-push@704332c1cdc3ff041ce69904395ef822d0c4f58b # main
+        uses: genlayerlabs/github-actions/nix-cache-push@03ff74efbda857faf9e0b7e67b6ee9ecc9ad0c93 # main
         with:
           token: ${{ secrets.NIX_CACHE_PUSH_TOKEN }}
 
