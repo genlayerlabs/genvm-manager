@@ -18,6 +18,16 @@ name: GenVM full
 #     which support/ci/tools/full_tests_check.py keeps, reports the matrix:
 #     pending until a full run, then that run's result.
 #
+# Credentials: the ungated checks (`initial`, `check-executor-prs`, the plan) hold
+# no secret. The test cells and the release-pipeline test run PR-authored code, so
+# their jobs declare the `ci-credentials` environment (reusable workflows
+# `queue_test_cell`, `incl_release_build_test_cell_*`): the LLM, GCP and nix cache *push* (`NIX_CACHE_PUSH_TOKEN`)
+# secrets live only there (the read-only `NIX_CACHE_PULL_TOKEN` stays a repository
+# secret for the audit and docs jobs), and its protection rules (required reviewer, deployment
+# branches) are enforced by GitHub outside this PR-editable file. A `ci-safe` or
+# marker label in this file is no boundary, since the PR can edit the file. See
+# docs/contributing/howto/releasing/promote.md, Credentials.
+#
 # Labels are passive: adding `run-full-tests` or any unrelated label never starts
 # or cancels CI. "Force run full tests" on the action panel and the
 # `/genvm-run-tests` command dispatch this workflow explicitly; a push still
@@ -166,7 +176,6 @@ jobs:
       # dispatched run — while that run could still conclude `success` and be
       # accepted by the App, which takes a green run on the exact head sha.
       pr: ${{ github.event.pull_request.number || inputs.pr }}
-    secrets: inherit
 
   # Precondition (run.sh tool pr-branches check): every repo must be rebased on
   # its base, and every executor line must have its pinned commit in the executor

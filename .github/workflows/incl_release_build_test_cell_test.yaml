@@ -48,6 +48,7 @@ defaults:
 jobs:
   test:
     name: release-test / ${{ inputs.name }}
+    environment: ci-credentials
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 90
     steps:
