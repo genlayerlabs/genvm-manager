@@ -85,12 +85,15 @@ let
     }
     .${target};
 
-  # On a darwin host the arm64-macos target is native, so the native
-  # clang/ld64 toolchain links it correctly. zig is a cross-compiler whose
-  # 0.15.1 self-hosted MachO linker crashes (SIGABRT/SIGSEGV) on these
-  # links; skip the zig cargo wrapper on darwin and let cargo fall back to
-  # the native cc. zig stays in use for the linux cross targets.
-  rust-pkg = import ./rust.nix (args0 // { withZig = !pkgs.stdenv.hostPlatform.isDarwin; });
+  # Only a darwin host building arm64-macos links natively with clang/ld64.
+  # zig's 0.15.1 self-hosted MachO linker crashes (SIGABRT/SIGSEGV) on those
+  # links, so skip the zig cargo wrapper there and let cargo fall back to the
+  # native cc. Every other pairing keeps zig: the linux targets, including
+  # when cross-built from a darwin host, and arm64-macos cross-built from a
+  # linux host, which has no native macOS linker.
+  rust-pkg = import ./rust.nix (
+    args0 // { withZig = !(pkgs.stdenv.hostPlatform.isDarwin && target == "arm64-macos"); }
+  );
 in
 
 stdenv.mkDerivation (
