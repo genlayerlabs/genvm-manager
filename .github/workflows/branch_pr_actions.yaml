@@ -46,7 +46,7 @@ jobs:
       github.event.issue.pull_request &&
       contains(github.event.comment.body, '<!-- genvm-actions -->') &&
       contains(github.event.issue.labels.*.name, 'ci-safe')
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_2VCPU || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 15
     steps:
       # Check out the PR head so the handler runs the PR's own CI scripts.

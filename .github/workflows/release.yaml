@@ -44,7 +44,7 @@ jobs:
   # same tag on every push). Guards the build so a doomed release fails in
   # seconds instead of after three platform builds.
   check-tag:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_2VCPU || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,7 +89,7 @@ jobs:
     needs: [build-and-test]
     # Its reviewers approve each tag after the build and tests are green
     environment: publish
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_2VCPU || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 30
     permissions:
       contents: write  # Needed for creating releases
@@ -187,7 +187,7 @@ jobs:
 
   docs-dispatch:
     needs: [build-and-test, release-publish]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_2VCPU || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 5
     permissions:
       actions: write

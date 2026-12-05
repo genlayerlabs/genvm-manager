@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 import ci_lib
 from pipelines.build import build_and_pack
+from pipelines.runners import RUNNER_BUILD
 
 type SubStep = dict[str, typing.Any]
 
@@ -299,7 +300,7 @@ def _cell(
 	name: str,
 	info: DefaultStepInfo,
 	*,
-	runs_on: str = 'ubuntu-latest',
+	runs_on: str = RUNNER_BUILD,
 	disk_reclaim: bool = False,
 	fuzz_host: bool = False,
 	buildx: bool = False,

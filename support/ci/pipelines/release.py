@@ -5,6 +5,7 @@ import re
 import subprocess
 
 import ci_lib
+from pipelines.runners import RUNNER_BUILD, RUNNER_CHEAP
 from pipelines.tests import GithubStep, SubStep, step_nix_develop, step_run
 
 # Platforms are named the way nix names them everywhere: cells, flake attrs and
@@ -58,7 +59,7 @@ def _build_cell(name: str) -> dict:
 		'name': name,
 		# Every platform cross-compiles from linux (zig does the darwin cross),
 		# so even arm64-macos builds here; only its *test* needs a mac.
-		'runs_on': 'ubuntu-latest',
+		'runs_on': RUNNER_BUILD,
 		'artifact_name': artifact_of(name),
 		'job_json': json.dumps({'build': [step]}),
 	}
@@ -162,7 +163,7 @@ def _cell_amd64_linux() -> dict:
 			{'type': 'group-end'},
 			*stable_test_steps('.?submodules=1#release-tests'),
 		],
-		runs_on='ubuntu-latest',
+		runs_on=RUNNER_BUILD,
 	)
 
 
@@ -192,7 +193,7 @@ def _cell_arm64_linux() -> dict:
 				expect_exit_codes=SMOKE_EXIT_CODES,
 			),
 		],
-		runs_on='ubuntu-latest',
+		runs_on=RUNNER_CHEAP,
 		# No stable suite: the whole tree is foreign-arch, so there is nothing to
 		# run it with beyond the qemu smoke above.
 		runners=False,
