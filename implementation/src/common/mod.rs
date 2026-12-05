@@ -1592,7 +1592,7 @@ mod wire_result_tests {
         ModuleError {
             causes: vec![ErrorKind::STATUS_NOT_OK.into()],
             fatal,
-            ctx: BTreeMap::from([("status".to_owned(), GenericValue::Number(500.0))]),
+            ctx: BTreeMap::from([("status".to_owned(), GenericValue::from(500u16))]),
         }
         .into()
     }
@@ -1666,6 +1666,6 @@ mod wire_result_tests {
         let Some(GenericValue::Number(status)) = ctx.get("status") else {
             panic!("expected a numeric status in {ctx:?}")
         };
-        assert_eq!(*status, 500.0);
+        assert_eq!(*status, num_bigint::BigInt::from(500));
     }
 }

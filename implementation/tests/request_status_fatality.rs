@@ -79,7 +79,7 @@ fn assert_status_not_ok(err: common::ModuleError) {
     assert!(
         matches!(
             err.ctx.get("status"),
-            Some(genvm_modules_interfaces::GenericValue::Number(s)) if *s == 500.0
+            Some(genvm_modules_interfaces::GenericValue::Number(s)) if *s == num_bigint::BigInt::from(500)
         ),
         "the status must survive into ctx for the caller to act on: {:?}",
         err.ctx
