@@ -1,14 +1,10 @@
 import os
 import subprocess
-import sys
 from pathlib import Path
 from textwrap import dedent
 
-import ci_lib
 import pytest
 from tools import make_release_notes as notes
-
-CHECK_MESSAGE = ci_lib.ROOT_DIR / 'support' / 'scripts' / 'check-commit-message.py'
 
 AUTHOR = ('Landing Author', 'landing@example.com')
 
@@ -66,52 +62,3 @@ def test_release_notes_promote_bullets_only(repo):
 	entries = notes.parse_git_log('HEAD~1..HEAD', dir=repo)
 
 	assert [entry.message for entry in entries] == ['feat(a): one']
-
-
-def test_a_malformed_bullet_is_an_error_not_body():
-	message = dedent("""\
-		chore(ci): umbrella (#7)
-
-		* feat(a): one
-		* just a note
-	""")
-
-	result = subprocess.run(
-		[sys.executable, str(CHECK_MESSAGE), '--message-text', message],
-		capture_output=True,
-		text=True,
-	)
-
-	assert result.returncode == 1
-	assert 'just a note' in result.stdout
-
-
-def test_a_control_character_is_rejected():
-	result = subprocess.run(
-		[
-			sys.executable,
-			str(CHECK_MESSAGE),
-			'--message-text',
-			'fix(a): before\x01after\n\nA body long enough to pass the length rule.\n',
-		],
-		capture_output=True,
-		text=True,
-	)
-
-	assert result.returncode == 1
-	assert 'Control character' in result.stdout
-
-
-def test_an_emoji_sequence_is_not_a_control_character():
-	result = subprocess.run(
-		[
-			sys.executable,
-			str(CHECK_MESSAGE),
-			'--message-text',
-			'feat(a): one 👨‍💻\n',
-		],
-		capture_output=True,
-		text=True,
-	)
-
-	assert result.returncode == 0, result.stdout

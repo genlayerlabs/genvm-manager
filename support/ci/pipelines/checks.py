@@ -81,7 +81,7 @@ class CommitHooks(ci_lib.Pipeline):
 
 class CommitMessages(ci_lib.Pipeline):
 	"""
-	Check commit messages for changed repos.
+	Check commit messages for changed executor repos, each with its own checker.
 	"""
 
 	def name(self) -> str:
@@ -102,11 +102,12 @@ class CommitMessages(ci_lib.Pipeline):
 			head = info.get('branch_commit')
 			if not base or not head:
 				continue
-			# Libraries are separate projects with their own commit conventions
-			if directory.startswith('libs/'):
+			# Libraries are separate projects with their own commit conventions;
+			# the manager's commits are checked by pr-lint
+			if directory == '.' or directory.startswith('libs/'):
 				continue
 
-			label = 'manager' if directory == '.' else directory
+			label = directory
 			checker = (
 				ci_lib.ROOT_DIR / directory / 'support' / 'scripts' / 'check-commit-message.py'
 			)
@@ -156,9 +157,6 @@ class CommitMessages(ci_lib.Pipeline):
 						ci_lib.github_error(f'{label} {sha}: bad commit message: {subject}')
 						rc = 1
 		return rc
-
-
-CHECKER = Path('support') / 'scripts' / 'check-commit-message.py'
 
 
 def pr_field(pr: str, field: str) -> str:
@@ -220,61 +218,6 @@ class BehindCheck(ci_lib.Pipeline):
 			)
 			return 1
 		print(f'0 commits behind {base}')
-		return 0
-
-
-class PrTitle(ci_lib.Pipeline):
-	"""
-	Fail unless the PR title is a valid conventional-commit subject.
-
-	The E2E App squashes a PR into `<title> (#N)`, so the title becomes a
-	commit subject verbatim — and nothing re-validates a generated squash
-	message against the commit-message hook. A title that would not pass as a
-	commit subject therefore lands as a commit the hook rejects. Checking it on
-	the PR moves that failure to where it can still be fixed.
-	"""
-
-	def name(self) -> str:
-		return 'pr-title'
-
-	def add_to(self, parser: argparse.ArgumentParser) -> None:
-		gh_common.add_args(parser, executor_repo=False, head_ref=False)
-
-	def handler(self, args: argparse.Namespace) -> int:
-		ctx = gh_common.Ctx.from_args(args)
-		gh_common.set_ctx(ctx)
-		pr = (ctx.pr_number_opt or '').strip()
-		if not pr:
-			ci_lib.github_error('PR must be set (the PR number to check)')
-			return 1
-		# From the API, not `github.event.pull_request.title`, so this also runs
-		# on a panel-dispatched run — see `pr_field`.
-		title = os.environ.get('PR_TITLE', '') or pr_field(pr, 'title')
-		if not title.strip():
-			ci_lib.github_error(f'could not resolve the title of PR #{pr}')
-			return 1
-
-		# Validate the subject that will actually LAND, not the bare title: the
-		# GitHub squash appends ` (#N)`, and the
-		# checker measures the raw subject length. Checking the title alone would
-		# pass a title just under the limit and still land an over-long subject.
-		subject = f'{title} (#{pr})'
-
-		# Subject-only: the same validator the commit-msg hook runs, which treats
-		# a single-line message as a bare subject (format, emoji placement,
-		# length, AI attribution).
-		result = ci_lib.run(
-			[sys.executable, ci_lib.ROOT_DIR / CHECKER, '--message-text', subject],
-			check=False,
-		)
-		if result.returncode != 0:
-			ci_lib.github_error(
-				f'PR title is not a valid commit subject: {subject!r}. The E2E App '
-				f'lands this as the squashed commit subject, so it must satisfy '
-				f'the same rules.'
-			)
-			return 1
-		print(f'ok   {subject}')
 		return 0
 
 
@@ -367,4 +310,4 @@ class CargoClippy(ci_lib.Pipeline):
 		return 1
 
 
-COMMANDS = [CommitHooks(), CommitMessages(), BehindCheck(), PrTitle(), CargoClippy()]
+COMMANDS = [CommitHooks(), CommitMessages(), BehindCheck(), CargoClippy()]
