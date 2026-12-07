@@ -27,9 +27,10 @@ on:
     branches: [main, 'v*-dev']
     # Deliberately NOT `edited`: this workflow's concurrency group cancels
     # in-flight runs, so a typo fix in the PR body would kill a running
-    # matrix-tests cell (over an hour of work). The PR title can therefore be
-    # edited to something invalid after `initial / pr-title` went green. Title
-    # edits should be followed by a fresh run before the App merge is requested.
+    # matrix-tests cell (over an hour of work). The PR title and body can
+    # therefore be edited to something invalid after `initial / pr-title` went
+    # green. Such edits should be followed by a re-run of that job, which reads
+    # the PR anew, before the App merge is requested.
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:

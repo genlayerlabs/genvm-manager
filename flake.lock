@@ -119,6 +119,33 @@
         "type": "github"
       }
     },
+    "github-actions": {
+      "inputs": {
+        "git-hooks": [
+          "git-hooks"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "systems": [
+          "systems"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796646860,
+        "narHash": "sha256-c1ioZHIH+2xE6D4om/FwXnzoHFJ8rJmEv6UNSwm81fA=",
+        "owner": "genlayerlabs",
+        "repo": "github-actions",
+        "rev": "5a7504488371bd022f8b0a383deb7f044157e39b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "genlayerlabs",
+        "ref": "main",
+        "repo": "github-actions",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1793726008,
@@ -140,6 +167,7 @@
         "flake-utils": "flake-utils",
         "git-hooks": "git-hooks",
         "git-third-party": "git-third-party",
+        "github-actions": "github-actions",
         "nixpkgs": "nixpkgs",
         "systems": "systems"
       }
