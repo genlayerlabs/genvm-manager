@@ -284,6 +284,10 @@ fn map_send_error(url: &str, err: reqwest::Error) -> anyhow::Error {
     ModuleError { causes, fatal, ctx }.into()
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("response body size exceeds limit of {0} bytes")]
+struct BodyLimitExceeded(usize);
+
 async fn read_response_body_limited(
     mut response: reqwest::Response,
     limit: usize,
@@ -294,11 +298,46 @@ async fn read_response_body_limited(
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await? {
         if body.len() + chunk.len() > limit {
-            anyhow::bail!("response body size exceeds limit of {limit} bytes");
+            return Err(BodyLimitExceeded(limit).into());
         }
         body.extend_from_slice(&chunk);
     }
     Ok(body)
+}
+
+/// `body_limit_exceeded` tells a body over the caller's limit apart from a
+/// transport that broke mid-read: only the former is a property of the response
+fn reading_body_error(
+    url: &str,
+    status: u16,
+    error: anyhow::Error,
+    headers: BTreeMap<String, bytes::Bytes>,
+) -> anyhow::Error {
+    let mut ctx = BTreeMap::from([
+        ("url".to_owned(), GenericValue::Str(url.to_owned())),
+        ("status".to_string(), GenericValue::Number(status.into())),
+        (
+            "rust_error".to_owned(),
+            GenericValue::Str(error.to_string()),
+        ),
+        (
+            "headers".to_owned(),
+            GenericValue::Map(BTreeMap::from_iter(
+                headers
+                    .into_iter()
+                    .map(|(k, v)| (k, GenericValue::Bytes(v.to_vec()))),
+            )),
+        ),
+    ]);
+    if error.is::<BodyLimitExceeded>() {
+        ctx.insert("body_limit_exceeded".to_owned(), GenericValue::Bool(true));
+    }
+    ModuleError {
+        causes: vec![common::ErrorKind::READING_BODY.into()],
+        fatal: true,
+        ctx,
+    }
+    .into()
 }
 
 /// Records the request body size (application layer) before sending.
@@ -338,26 +377,7 @@ pub async fn send_request_get_lua_compatible_response_bytes(
 
     let body = match body {
         Ok(body) => body,
-        Err(e) => {
-            return Err(ModuleError {
-                causes: vec![common::ErrorKind::READING_BODY.into()],
-                fatal: true,
-                ctx: BTreeMap::from([
-                    ("url".to_owned(), GenericValue::Str(url.to_owned())),
-                    ("status".to_string(), GenericValue::Number(status.into())),
-                    ("rust_error".to_owned(), GenericValue::Str(e.to_string())),
-                    (
-                        "headers".to_owned(),
-                        GenericValue::Map(BTreeMap::from_iter(
-                            new_headers
-                                .into_iter()
-                                .map(|(k, v)| (k, GenericValue::Bytes(v.to_vec()))),
-                        )),
-                    ),
-                ]),
-            }
-            .into());
-        }
+        Err(e) => return Err(reading_body_error(url, status, e, new_headers)),
     };
 
     metrics.rx_bytes.add(body.len() as u64);
@@ -418,26 +438,7 @@ pub async fn send_request_get_lua_compatible_response_json(
 
     let body = match body {
         Ok(body) => body,
-        Err(e) => {
-            return Err(ModuleError {
-                causes: vec![common::ErrorKind::READING_BODY.into()],
-                fatal: true,
-                ctx: BTreeMap::from([
-                    ("url".to_owned(), GenericValue::Str(url.to_owned())),
-                    ("status".to_string(), GenericValue::Number(status.into())),
-                    ("rust_error".to_owned(), GenericValue::Str(e.to_string())),
-                    (
-                        "headers".to_owned(),
-                        GenericValue::Map(BTreeMap::from_iter(
-                            new_headers
-                                .into_iter()
-                                .map(|(k, v)| (k, GenericValue::Bytes(v.to_vec()))),
-                        )),
-                    ),
-                ]),
-            }
-            .into());
-        }
+        Err(e) => return Err(reading_body_error(url, status, e, new_headers)),
     };
 
     metrics.rx_bytes.add(body.len() as u64);
