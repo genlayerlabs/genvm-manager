@@ -17,6 +17,12 @@
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.systems.follows = "systems";
     };
+    github-actions = {
+      url = "github:genlayerlabs/github-actions/main";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.systems.follows = "systems";
+      inputs.git-hooks.follows = "git-hooks";
+    };
   };
 
   outputs =
@@ -27,6 +33,7 @@
       systems,
       git-hooks,
       git-third-party,
+      github-actions,
     }:
     let
       for-systems = flake-utils.lib.eachDefaultSystem (
@@ -189,6 +196,7 @@
           # files. Wired into CI by support/ci/pipelines/commit-hooks.sh and
           # installed into .git/hooks by the `full` dev shell's shellHook.
           hooks-python = pkgs.python312;
+          shared-hooks = github-actions.lib.hooks pkgs;
           # Sees what the type-checked trees import: genvm-tool's dependencies and pytest
           pyright-python = pkgs.python312.withPackages (ps: [ ps.pytest ] ++ genvm-tool.dependencies);
           pyright-with-deps = pkgs.writeShellScriptBin "pyright" ''
@@ -382,12 +390,7 @@
                 files = "^(implementation/Cargo\\.toml|\\.genvm-monorepo-root)$";
                 pass_filenames = false;
               };
-              markdown-local-links = {
-                enable = true;
-                name = "markdown-local-links";
-                entry = "${hooks-python}/bin/python3 support/scripts/md-local-links.py";
-                types = [ "markdown" ];
-              };
+              inherit (shared-hooks) markdown-local-links;
               # AGENTS.md carries a generated index of docs/contributing/, and
               # every agent session loads it — a stale copy misroutes work
               # silently. `--check` also fails when a quadrant README and the
@@ -406,11 +409,13 @@
                 files = "\\.rs$";
               };
               # --- commit-msg -------------------------------------------
-              check-commit-message = {
-                enable = true;
-                name = "check-commit-message";
-                entry = "${hooks-python}/bin/python3 support/scripts/check-commit-message.py --message-file";
-                stages = [ "commit-msg" ];
+              # Same policy as .github/pr-lint.toml
+              check-commit-message = shared-hooks.check-commit-message // {
+                args = [
+                  "--gitmoji=allow"
+                  "--gitmoji-position=end"
+                  "--gitmoji-max=5"
+                ];
               };
             };
           };

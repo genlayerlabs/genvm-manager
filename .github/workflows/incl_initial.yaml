@@ -55,8 +55,8 @@ jobs:
           token: ${{ secrets.NIX_CACHE_PUSH_TOKEN }}
 
   # `check-commit-message` is a commit-msg-stage hook, so the pre-commit run
-  # above never fires it. Check every commit the PR adds, in the manager and in
-  # each executor submodule that moved.
+  # above never fires it. Check every commit the PR adds in each executor
+  # submodule that moved; `pr-title` checks the manager's.
   #
   # The App consumes this through the aggregate native CI result, so it must not
   # be skippable on a run eligible for the merge train.
@@ -111,7 +111,9 @@ jobs:
         run: ./support/ci/run.sh pipeline behind-check
 
   # The E2E App squash-merges a PR as `<title> (#N)`, so the PR title becomes a
-  # commit subject verbatim and must satisfy the same rules as one.
+  # commit subject verbatim and must satisfy the same rules as one. The policy
+  # is .github/pr-lint.toml; this also checks the PR body and the manager
+  # commits.
   pr-title:
     if: inputs.pr != ''
     runs-on: ubuntu-latest
@@ -119,10 +121,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The PR head, also on a panel dispatch, whose own ref is not the PR
+          ref: refs/pull/${{ inputs.pr }}/head
+          # Every commit of the PR is read
+          fetch-depth: 0
           persist-credentials: false
-      - name: Check PR title is a valid commit subject
-        env:
-          # PR_TITLE likewise comes from the API, not the event payload.
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ inputs.pr }}
-        run: ./support/ci/run.sh pipeline pr-title
+      # Given `pr`, the title, body and commits are read from the API, so a panel
+      # dispatch and a re-run after an edit both see the current PR
+      - uses: genlayerlabs/github-actions/pr-lint@5a7504488371bd022f8b0a383deb7f044157e39b # main
+        with:
+          pr: ${{ inputs.pr }}
