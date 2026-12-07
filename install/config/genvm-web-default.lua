@@ -1,6 +1,8 @@
 local lib = require("lib-genvm")
 local web = require("lib-web")
 
+local STATUS_INSUFFICIENT_STORAGE = 507
+
 local function status_is_good(status)
 	return status >= 200 and status < 300 or status == 304
 end
@@ -33,6 +35,10 @@ function Render(ctx, payload)
 		.. payload.mode
 		.. "&waitAfterLoaded="
 		.. tostring(payload.wait_after_loaded or 0)
+	-- Lets the webdriver refuse an oversized page before materializing it
+	if payload.size_limit then
+		url_params = url_params .. "&maxResponseBytes=" .. string.format("%d", payload.size_limit)
+	end
 
 	-- This hop goes to *our own* webdriver sidecar, never to the contract's URL,
 	-- so the extent of this `pcall` is exactly the trust boundary: everything it
@@ -79,6 +85,28 @@ function Render(ctx, payload)
 	end
 
 	if not success then
+		-- Over the contract's size limit is a property of the page. Reported
+		-- exactly as the webdriver reports a page it refused for size, so which of
+		-- the two noticed first does not reach the contract. Only a sidecar that
+		-- answered `200` was sending a page; an oversized error page is still its
+		-- own failure. A failed page keeps its own status: its partial body is
+		-- not deterministic, so the limit message stands in for it
+		local err = lib.rs.as_user_error(result)
+		local page_status = err ~= nil
+			and err.ctx.body_limit_exceeded
+			and err.ctx.status == 200
+			and tonumber(err.ctx.headers["resulting-status"])
+		if page_status then
+			lib.rs.user_error {
+				causes = { "WEBPAGE_LOAD_FAILED" },
+				fatal = false,
+				ctx = {
+					url = payload.url,
+					status = status_is_good(page_status) and STATUS_INSUFFICIENT_STORAGE or page_status,
+					body = "Rendered response exceeds limit " .. string.format("%d", payload.size_limit),
+				},
+			}
+		end
 		web.reraise_as_webdriver_unavailable(result)
 	end
 

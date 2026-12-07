@@ -252,6 +252,8 @@ fn create_test_ctx(config: &sync::DArc<config::Config>) -> sync::DArc<WebSubCont
     sync::DArc::new(WebSubContext { scripting })
 }
 
+const RENDER_SIZE_LIMIT: u32 = 1024 * 1024;
+
 /// Drives the production `Render` of
 /// `modules/install/config/genvm-web-default.lua`, the way `Handler::handle`
 /// does for `Message::Render`.
@@ -268,7 +270,7 @@ async fn render(
     payload.set("mode", "text")?;
     payload.set("url", url)?;
     payload.set("wait_after_loaded", 0.0)?;
-    payload.set("size_limit", 1024 * 1024)?;
+    payload.set("size_limit", RENDER_SIZE_LIMIT)?;
 
     let res: mlua::Value = user_vm
         .call_fn(&user_vm.data.render, (ctx_val, payload))
@@ -862,7 +864,7 @@ async fn render_retries_a_lone_webdriver() {
 }
 
 /// The page did not fit the contract's size limit: another host would render
-/// the same page and fail the same way
+/// the same page and fail the same way, so it is a page failure, not retried
 #[tokio::test]
 async fn render_does_not_retry_an_oversized_page() {
     common::tests::setup();
@@ -878,11 +880,167 @@ async fn render_does_not_retry_an_oversized_page() {
     let err = render_err(&config, "https://example.com/").await;
 
     assert!(
-        err.causes.contains(&"READING_BODY".to_owned()),
+        err.causes.contains(&"WEBPAGE_LOAD_FAILED".to_owned()),
         "{:?}",
         err.causes
     );
+    assert!(!err.fatal, "{err:?}");
     assert_eq!(requests(&served), 1);
+}
+
+/// Whether the webdriver refused the page for size or this module cut the body
+/// off, the contract sees the same error
+#[tokio::test]
+async fn an_oversized_page_fails_the_same_wherever_it_is_caught() {
+    common::tests::setup();
+
+    let body: &'static [u8] = Box::leak(vec![b'x'; 2 * 1024 * 1024].into_boxed_slice());
+    let module_caught = serve_sidecar(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nResulting-Status: 200\r\n",
+        body,
+    )
+    .await;
+    let webdriver_message: &'static [u8] = Box::leak(
+        format!("Rendered response exceeds limit {RENDER_SIZE_LIMIT}")
+            .into_bytes()
+            .into_boxed_slice(),
+    );
+    let webdriver_caught = serve_sidecar(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nResulting-Status: 507\r\n",
+        webdriver_message,
+    )
+    .await;
+
+    let by_module = render_err(
+        &sync::DArc::new(test_config(format!("http://{module_caught}"))),
+        "https://example.com/",
+    )
+    .await;
+    let by_webdriver = render_err(
+        &sync::DArc::new(test_config(format!("http://{webdriver_caught}"))),
+        "https://example.com/",
+    )
+    .await;
+
+    assert_eq!(
+        serde_json::to_value(&by_module).unwrap(),
+        serde_json::to_value(&by_webdriver).unwrap()
+    );
+}
+
+/// A failed page whose error body overflows the limit keeps its own status
+#[tokio::test]
+async fn render_oversized_page_error_keeps_its_status() {
+    common::tests::setup();
+
+    let body: &'static [u8] = Box::leak(vec![b'x'; 2 * 1024 * 1024].into_boxed_slice());
+    let addr = serve_sidecar(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nResulting-Status: 408\r\n",
+        body,
+    )
+    .await;
+    let config = sync::DArc::new(test_config(format!("http://{addr}")));
+
+    let err = render_err(&config, "https://example.com/").await;
+
+    assert!(!err.fatal, "{err:?}");
+    assert!(
+        err.causes.contains(&"WEBPAGE_LOAD_FAILED".to_owned()),
+        "{:?}",
+        err.causes
+    );
+    assert!(
+        matches!(
+            err.ctx.get("status"),
+            Some(genvm_modules_interfaces::GenericValue::Number(s)) if *s == 408.0
+        ),
+        "{err:?}"
+    );
+}
+
+/// An oversized *error* page from the sidecar is still the sidecar failing
+#[tokio::test]
+async fn render_oversized_sidecar_error_is_fatal() {
+    common::tests::setup();
+
+    let body: &'static [u8] = Box::leak(vec![b'x'; 2 * 1024 * 1024].into_boxed_slice());
+    let addr = serve_sidecar(
+        "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\n",
+        body,
+    )
+    .await;
+    let config = sync::DArc::new(test_config(format!("http://{addr}")));
+
+    let err = render_err(&config, "https://example.com/").await;
+
+    assert!(err.fatal, "{err:?}");
+    assert!(
+        err.causes.contains(&"WEBDRIVER_UNAVAILABLE".to_owned()),
+        "{:?}",
+        err.causes
+    );
+}
+
+/// A body cut short by a broken connection says nothing about the page
+#[tokio::test]
+async fn render_truncated_sidecar_body_is_fatal() {
+    common::tests::setup();
+
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = server.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut client, _)) = server.accept().await {
+            common::tests::read_request_head(&mut client).await;
+            let _ = client
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nResulting-Status: 200\r\nContent-Length: 100\r\n\r\npartial",
+                )
+                .await;
+            let _ = client.shutdown().await;
+        }
+    });
+    let config = sync::DArc::new(test_config(format!("http://{addr}")));
+
+    let err = render_err(&config, "https://example.com/").await;
+
+    assert!(err.fatal, "{err:?}");
+    assert!(
+        err.causes.contains(&"WEBDRIVER_UNAVAILABLE".to_owned()),
+        "{:?}",
+        err.causes
+    );
+}
+
+/// The webdriver gets the contract's size limit, so it can refuse an oversized
+/// page before materializing it
+#[tokio::test]
+async fn render_passes_the_size_limit_to_the_webdriver() {
+    common::tests::setup();
+
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = server.local_addr().unwrap();
+    let (sender, received) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        let (mut client, _) = server.accept().await.unwrap();
+        let head = common::tests::read_request_head(&mut client).await;
+        let _ = client
+            .write_all(b"HTTP/1.1 200 OK\r\nResulting-Status: 200\r\nContent-Length: 0\r\n\r\n")
+            .await;
+        let _ = client.shutdown().await;
+        let _ = sender.send(String::from_utf8(head).unwrap());
+    });
+    let config = sync::DArc::new(test_config(format!("http://{addr}")));
+
+    render(&config, "https://example.com/").await.unwrap();
+
+    let head = received.await.unwrap();
+    let target = head.split(' ').nth(1).unwrap();
+    let url = url::Url::parse(&format!("http://sidecar{target}")).unwrap();
+    let limit = url
+        .query_pairs()
+        .find(|(k, _)| k == "maxResponseBytes")
+        .map(|(_, v)| v.into_owned());
+    assert_eq!(limit, Some(RENDER_SIZE_LIMIT.to_string()), "{target}");
 }
 
 /// A page failure is an observation, not a webdriver fault

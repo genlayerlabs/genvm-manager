@@ -67,10 +67,10 @@ const HEALTHCHECK_CACHE_DURATION_MS = envDurationMs(
 	'GVM_WEBDRIVER_HEALTHCHECK_CACHE_DURATION',
 	'5m',
 );
-let lastSuccessfulRenderTime: number = 0;
+let lastHealthyProbeTime: number = 0;
 
-function updateLastSuccessfulRenderTime() {
-	lastSuccessfulRenderTime = Date.now();
+function markProbeHealthy() {
+	lastHealthyProbeTime = Date.now();
 }
 
 async function renderPage(
@@ -163,22 +163,37 @@ async function handleRenderRequest(
 			return;
 		}
 
+		const rawResponseLimit = query.get('maxResponseBytes');
+		const responseLimit =
+			rawResponseLimit === null ? undefined : Number(rawResponseLimit);
+		if (
+			rawResponseLimit !== null &&
+			!(/^\d+$/.test(rawResponseLimit) && Number.isSafeInteger(responseLimit))
+		) {
+			res.writeHead(400, { 'Content-Type': 'application/json' });
+			res.end(JSON.stringify({ error: 'Invalid maxResponseBytes' }));
+			return;
+		}
+
 		const options: RenderOptions = {
 			waitAfterLoaded: parseFloat(query.get('waitAfterLoaded') || '0'),
-			loadTimeout: parseInt(query.get('loadTimeout') || '30000'),
+			...(query.get('loadTimeout')
+				? { loadTimeout: parseInt(query.get('loadTimeout')!) }
+				: {}),
 			waitUntil:
 				(query.get('waitUntil') as pup.PuppeteerLifeCycleEvent) ||
 				'domcontentloaded',
 			...(query.get('maxPageHeapMB')
 				? { maxPageHeapMB: parseInt(query.get('maxPageHeapMB')!) }
 				: {}),
+			// Over N characters is over N bytes, so the caller's byte limit is a
+			// sound character limit; the caller still checks bytes itself
+			...(responseLimit !== undefined
+				? { maxResponseChars: responseLimit }
+				: {}),
 		};
 
 		const result = await renderPage(targetUrl, mode, options, signal);
-
-		if (statusIsGood(result.status)) {
-			updateLastSuccessfulRenderTime();
-		}
 
 		res.setHeader('Resulting-Status', result.status.toString());
 
@@ -236,7 +251,7 @@ async function handleHealthcheck(
 	res: http.ServerResponse,
 ) {
 	const now = Date.now();
-	const sinceLastSuccessMs = now - lastSuccessfulRenderTime;
+	const sinceLastSuccessMs = now - lastHealthyProbeTime;
 	if (sinceLastSuccessMs < HEALTHCHECK_CACHE_DURATION_MS) {
 		logger.log('debug', 'healthcheck cached ok', {
 			lastSuccessAgo: formatDurationMs(sinceLastSuccessMs),
@@ -272,7 +287,7 @@ async function handleHealthcheck(
 	try {
 		const result = await renderPage(targetUrl, mode, {}, signal);
 		if (statusIsGood(result.status)) {
-			updateLastSuccessfulRenderTime();
+			markProbeHealthy();
 			logger.log('info', 'healthcheck ok', { status: result.status });
 			res.writeHead(200, { 'Content-Type': 'text/plain' });
 			res.end('ok');
