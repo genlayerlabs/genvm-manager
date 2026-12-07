@@ -45,10 +45,25 @@ export interface RenderOptions {
 	waitUntil?: pup.PuppeteerLifeCycleEvent;
 	maxPageHeapMB?: number;
 	maxResponseChars?: number;
+	extractionBudgetMs?: number;
 }
 
+const STATUS_REQUEST_TIMEOUT = 408;
 const STATUS_I_AM_A_TEAPOT = 418;
 const STATUS_INSUFFICIENT_STORAGE = 507;
+
+const DEFAULT_LOAD_TIMEOUT_MS = 30000;
+const MAX_LOAD_TIMEOUT_MS = envDurationMs(
+	'GVM_WEBDRIVER_MAX_LOAD_TIMEOUT',
+	'60s',
+);
+
+// Extraction is a CDP call that queues behind the page's main thread, so a
+// page that never yields would hold it until the protocol timeout
+const EXTRACTION_BUDGET_MS = envDurationMs(
+	'GVM_WEBDRIVER_EXTRACTION_BUDGET',
+	'10s',
+);
 
 const DEFAULT_MAX_PAGE_HEAP_MB = envInt('GVM_WEBDRIVER_MAX_PAGE_HEAP_MB', 1024);
 
@@ -61,14 +76,6 @@ const MAX_WAIT_AFTER_LOADED_MS = envDurationMs(
 	'GVM_WEBDRIVER_MAX_WAIT_AFTER_LOADED',
 	'60s',
 );
-
-function normalizeWhitespace(contents: string): string {
-	return contents
-		.split('\n')
-		.map((line) => line.trim().replace(/\s+/g, ' '))
-		.join('\n')
-		.replace(/\n{2,}/g, '\n\n');
-}
 
 /**
  * This machine has no network at all, which is not something we observed about
@@ -183,7 +190,8 @@ async function navigateToPage(
  * The size test has to happen on the browser side. Pulling the string across
  * first and measuring it here would already have paid the memory cost we are
  * trying to avoid -- this process would hold the whole document no matter what
- * any downstream limit says.
+ * any downstream limit says. Text is normalized there too, so the limit
+ * applies to what is actually returned.
  */
 async function extractBounded(
 	page: pup.Page,
@@ -193,7 +201,13 @@ async function extractBounded(
 	const extracted = await page.evaluate(
 		(k, limit) => {
 			const raw =
-				k === 'innerText' ? document.body.innerText : document.body.innerHTML;
+				k === 'innerText'
+					? document.body.innerText
+							.split('\n')
+							.map((line) => line.trim().replace(/\s+/g, ' '))
+							.join('\n')
+							.replace(/\n{2,}/g, '\n\n')
+					: document.body.innerHTML;
 			return raw.length > limit
 				? { tooLarge: true as const, length: raw.length }
 				: { tooLarge: false as const, content: raw };
@@ -209,7 +223,7 @@ async function extractBounded(
 }
 
 async function asText(page: pup.Page, maxChars: number) {
-	return normalizeWhitespace(await extractBounded(page, 'innerText', maxChars));
+	return await extractBounded(page, 'innerText', maxChars);
 }
 
 async function asHTML(page: pup.Page, maxChars: number) {
@@ -232,10 +246,59 @@ export class HeapLimitExceeded extends Error {
 	}
 }
 
+// The message reaches the contract and must match the module's own overflow
+// message in `genvm-web-default.lua`, so the size stays out of it
 export class ResponseLimitExceeded extends Error {
+	readonly size: number;
+
 	constructor(size: number, maxSize: number) {
-		super(`Rendered response ${size} exceeds limit ${maxSize}`);
+		super(`Rendered response exceeds limit ${maxSize}`);
+		this.size = size;
 	}
+}
+
+// The message reaches the contract, so the operator-configured deadline stays
+// out of it
+export class RenderDeadlineExceeded extends Error {
+	readonly deadlineMs: number;
+
+	constructor(deadlineMs: number) {
+		super('Render exceeded its deadline');
+		this.name = 'RenderDeadlineExceeded';
+		this.deadlineMs = deadlineMs;
+	}
+}
+
+function clampLoadTimeout(requested: number, targetUrl: string): number {
+	// Also catches NaN
+	if (!(requested > 0)) {
+		requested = DEFAULT_LOAD_TIMEOUT_MS;
+	}
+	if (requested > MAX_LOAD_TIMEOUT_MS) {
+		logger.log('warn', 'loadTimeout clamped to maximum', {
+			url: targetUrl,
+			requested: formatDurationMs(requested),
+			max: formatDurationMs(MAX_LOAD_TIMEOUT_MS),
+		});
+		return MAX_LOAD_TIMEOUT_MS;
+	}
+	return requested;
+}
+
+function clampWaitAfterLoaded(seconds: number, targetUrl: string): number {
+	const waitMs = Math.floor(seconds * 1000);
+	if (!(waitMs > 0)) {
+		return 0;
+	}
+	if (waitMs > MAX_WAIT_AFTER_LOADED_MS) {
+		logger.log('warn', 'waitAfterLoaded clamped to maximum', {
+			url: targetUrl,
+			requested: formatDurationMs(waitMs),
+			max: formatDurationMs(MAX_WAIT_AFTER_LOADED_MS),
+		});
+		return MAX_WAIT_AFTER_LOADED_MS;
+	}
+	return waitMs;
 }
 
 const HEAP_CHECK_INTERVAL_MS = envInt(
@@ -354,12 +417,19 @@ export async function renderPageWithBrowser(
 	signal?: AbortSignal,
 ): Promise<{ status: number; body: any }> {
 	const {
-		loadTimeout = 30000,
-		waitAfterLoaded = 0,
 		waitUntil = 'domcontentloaded',
 		maxPageHeapMB = DEFAULT_MAX_PAGE_HEAP_MB,
-		maxResponseChars = MAX_RESPONSE_CHARS,
+		extractionBudgetMs = EXTRACTION_BUDGET_MS,
 	} = options;
+	const loadTimeout = clampLoadTimeout(
+		options.loadTimeout ?? DEFAULT_LOAD_TIMEOUT_MS,
+		targetUrl,
+	);
+	const waitMs = clampWaitAfterLoaded(options.waitAfterLoaded ?? 0, targetUrl);
+	const maxResponseChars = Math.min(
+		options.maxResponseChars ?? MAX_RESPONSE_CHARS,
+		MAX_RESPONSE_CHARS,
+	);
 
 	// No contract input reaches `newRenderTarget` -- the target URL is not
 	// passed to it -- so anything it throws is this sidecar failing, never an
@@ -369,6 +439,8 @@ export async function renderPageWithBrowser(
 	// observed. It must NOT be folded into a `Resulting-Status`, which is the
 	// channel reserved for what actually happened to the page.
 	const { context, page } = await newRenderTarget(browserInstance, signal);
+	const deadline = new AbortController();
+	let deadlineTimer: NodeJS.Timeout | undefined;
 
 	try {
 		await abortable(signal, () => ssrf.installSsrfGuard(page));
@@ -392,6 +464,17 @@ export async function renderPageWithBrowser(
 			page.setViewport({ width: 1920 / 2, height: 1080 / 2 }),
 		);
 
+		// Started only now: everything above is this sidecar's own setup, and a
+		// stall there must stay on the thrown channel
+		const deadlineMs = loadTimeout + waitMs + extractionBudgetMs;
+		deadlineTimer = setTimeout(
+			() => deadline.abort(new RenderDeadlineExceeded(deadlineMs)),
+			deadlineMs,
+		);
+		const bounded = signal
+			? AbortSignal.any([signal, deadline.signal])
+			: deadline.signal;
+
 		return await withHeapMonitor(
 			page,
 			maxPageHeapMB,
@@ -400,7 +483,7 @@ export async function renderPageWithBrowser(
 					waitUntil,
 					timeout: loadTimeout,
 				});
-				signal?.throwIfAborted();
+				bounded.throwIfAborted();
 
 				if (navigationResult.error) {
 					return {
@@ -411,17 +494,8 @@ export async function renderPageWithBrowser(
 
 				const statusCode = navigationResult.status;
 
-				if (statusIsGood(statusCode) && waitAfterLoaded > 0) {
-					let waitMs = Math.floor(waitAfterLoaded * 1000);
-					if (waitMs > MAX_WAIT_AFTER_LOADED_MS) {
-						logger.log('warn', 'waitAfterLoaded clamped to maximum', {
-							url: targetUrl,
-							requested: formatDurationMs(waitMs),
-							max: formatDurationMs(MAX_WAIT_AFTER_LOADED_MS),
-						});
-						waitMs = MAX_WAIT_AFTER_LOADED_MS;
-					}
-					await delay(waitMs, undefined, { signal });
+				if (statusIsGood(statusCode) && waitMs > 0) {
+					await delay(waitMs, undefined, { signal: bounded });
 				}
 
 				let data;
@@ -441,9 +515,23 @@ export async function renderPageWithBrowser(
 
 				return { status: statusCode, body: data };
 			},
-			signal,
+			bounded,
 		);
 	} catch (e) {
+		// Ambiguous like a navigation timeout -- a page that never yields and a
+		// wedged browser look the same -- so it is reported, not thrown
+		// `delay` wraps the abort reason as its `cause`
+		const reason = deadline.signal.reason;
+		if (
+			reason instanceof RenderDeadlineExceeded &&
+			(e === reason || (e as Error)?.cause === reason)
+		) {
+			logger.log('warn', 'render deadline exceeded', {
+				url: targetUrl,
+				deadline: formatDurationMs(reason.deadlineMs),
+			});
+			return { status: STATUS_REQUEST_TIMEOUT, body: reason.message };
+		}
 		// Both limits are a property of the page rather than of this sidecar --
 		// the same document would exceed them anywhere -- so they belong on the
 		// returned channel, like any other page the contract could not load.
@@ -456,6 +544,7 @@ export async function renderPageWithBrowser(
 			logger.log('warn', 'rendered response limit exceeded', {
 				url: targetUrl,
 				mode,
+				size: e.size,
 				error: e.message,
 			});
 		} else {
@@ -464,6 +553,7 @@ export async function renderPageWithBrowser(
 
 		return { status: STATUS_INSUFFICIENT_STORAGE, body: e.message };
 	} finally {
+		clearTimeout(deadlineTimer);
 		// Close the page and its context together; the context teardown is what
 		// actually discards the per-request browsing state.
 		await Promise.allSettled([page.close(), context.close()]);

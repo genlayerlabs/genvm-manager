@@ -1359,7 +1359,7 @@ pub mod tests {
 
     /// Consumes a request head, as a server must before answering: hyper fails
     /// a request whose response arrives before the request is written
-    pub async fn read_request_head(client: &mut tokio::net::TcpStream) {
+    pub async fn read_request_head(client: &mut tokio::net::TcpStream) -> Vec<u8> {
         use tokio::io::AsyncReadExt as _;
 
         let mut head = Vec::new();
@@ -1367,6 +1367,7 @@ pub mod tests {
         while !head.ends_with(b"\r\n\r\n") && client.read(&mut byte).await.unwrap() == 1 {
             head.push(byte[0]);
         }
+        head
     }
 
     pub fn create_test_client() -> reqwest::Client {

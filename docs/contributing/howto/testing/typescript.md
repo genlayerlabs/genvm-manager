@@ -35,7 +35,10 @@ GVM_WEBDRIVER_CHROME_EXECUTABLE=/usr/bin/chromium npm test -- src/egress-browser
 ```
 
 The same variable enables the stderr flood test in `src/browser/stdio.test.ts`,
-which checks Chromium keeps answering CDP while its log output is drained
+which checks Chromium keeps answering CDP while its log output is drained, and
+`src/hostile-pages.test.ts`, which renders pages that spin their main thread,
+hide heap growth behind a spin or carry a huge text node, and checks each render
+ends within its deadline
 
 Without that variable, the Chromium tests are reported as skipped
 
