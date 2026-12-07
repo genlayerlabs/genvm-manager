@@ -37,6 +37,6 @@ jobs:
           ssh-key: ${{ secrets.GENVM_CI_PRIVATE_KEY }}
           # Full history, so git can prove the push is a fast-forward
           fetch-depth: 0
-      - uses: genlayerlabs/github-actions/forward-main@feat/shared-checks
+      - uses: genlayerlabs/github-actions/forward-main@5a7504488371bd022f8b0a383deb7f044157e39b # main
         with:
           strategy: latest-dev

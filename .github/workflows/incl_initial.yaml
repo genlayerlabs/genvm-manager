@@ -128,6 +128,6 @@ jobs:
           persist-credentials: false
       # Given `pr`, the title, body and commits are read from the API, so a panel
       # dispatch and a re-run after an edit both see the current PR
-      - uses: genlayerlabs/github-actions/pr-lint@feat/shared-checks
+      - uses: genlayerlabs/github-actions/pr-lint@5a7504488371bd022f8b0a383deb7f044157e39b # main
         with:
           pr: ${{ inputs.pr }}

@@ -18,7 +18,7 @@
       inputs.systems.follows = "systems";
     };
     github-actions = {
-      url = "github:genlayerlabs/github-actions/feat/shared-checks";
+      url = "github:genlayerlabs/github-actions/main";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.systems.follows = "systems";
       inputs.git-hooks.follows = "git-hooks";

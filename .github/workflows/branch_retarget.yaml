@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: genlayerlabs/github-actions/retarget-main-prs@feat/shared-checks
+      - uses: genlayerlabs/github-actions/retarget-main-prs@5a7504488371bd022f8b0a383deb7f044157e39b # main
         with:
           strategy: latest-dev
           github_token: ${{ secrets.GITHUB_TOKEN }}
