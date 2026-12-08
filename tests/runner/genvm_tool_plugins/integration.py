@@ -273,6 +273,41 @@ def _flatten_tree(
 
 _TOP_LEVEL_METADATA_KEYS = frozenset({'entry', 'tags', 'debug_mode'})
 
+# Logged once per VM that runs wasm, with the backend it got
+_WASM_BACKEND_MESSAGE = 'wasm backend'
+_WINCH_BACKEND = 'winch'
+# The variant of a case that runs every VM on Winch; its hashes must equal
+# those of the case itself, where the executor picks each VM's backend
+_FORCED_WINCH = 'winch'
+
+
+def _wasm_backends(genvm_log: list[dict]) -> list:
+	return [
+		r.get('backend') for r in genvm_log if r.get('message') == _WASM_BACKEND_MESSAGE
+	]
+
+
+def _host_runs_winch() -> bool:
+	"""
+	Mirrors the executor, which refuses `--force-winch` on any other host.
+	"""
+	if os.uname().machine != 'x86_64':
+		return False
+	try:
+		cpuinfo = Path('/proc/cpuinfo').read_text()
+	except OSError:
+		return False
+	flags = next(
+		(
+			line.split(':', 1)[1].split()
+			for line in cpuinfo.splitlines()
+			if line.startswith('flags')
+		),
+		[],
+	)
+	return 'avx' in flags and 'avx2' in flags
+
+
 # Ordered as in `genvm_common::DebugMode`; each level adds to the previous one.
 # `unsafe` is what every case has always run with: contracts name their runner
 # as `py-genlayer:test`, and that alias only resolves from `unsafe` up.
@@ -321,6 +356,8 @@ class IntegrationSingleCase(genvm_tool.tests.test.Case):
 	save_hashes: bool = True
 	is_benchmark: bool = False
 	ci: bool = False
+	# Runs with `--force-winch`, in the `_FORCED_WINCH` subdirectory of `tmp_dir`
+	force_winch: bool = False
 
 	async def into_steps(self) -> list[genvm_tool.tests.exec.step.Step]:
 		step = IntegrationSingleStep(self)
@@ -469,6 +506,12 @@ FAKE_NODE_PUBLIC_KEY = '6478c39d71a8e469a2dfc5f467ab48e449012308228ab81aa2341107
 SIGNER_URL = 'https://test-server.genlayer.com/genvm/sign'
 
 
+def _is_timeout(res: base_host.RunHostAndProgramRes) -> bool:
+	return (
+		res.result_kind == host_fns.ResultCode.VM_ERROR and res.result_data == 'timeout'
+	)
+
+
 def _get_diffs[T](exp: T, got: T, dump: typing.Callable[[T], str]) -> dict | None:
 	if exp == got:
 		return None
@@ -511,7 +554,11 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 		self._parent_tree_path = case.parent_tree_path
 		self._single_conf = case.single_conf
 		self._total_steps = case.total_steps
-		self._tmp_dir = case.tmp_dir
+		self._empty_storage = case.tmp_dir.joinpath('empty-storage.pickle')
+		self._force_winch = case.force_winch
+		self._tmp_dir = (
+			case.tmp_dir.joinpath(_FORCED_WINCH) if case.force_winch else case.tmp_dir
+		)
 		self._max_attempts = case.max_attempts
 		self._debug_mode: base_host.DebugMode = case.debug_mode
 		self._save_hashes = case.save_hashes
@@ -523,12 +570,11 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 	async def run(
 		self, previous_results: list[typing.Any]
 	) -> genvm_tool.tests.test.Result:
-		empty_storage = self._tmp_dir.joinpath('empty-storage.pickle')
 		jsonnet_path = self._test_case.jsonnet_path
 
 		for attempt in range(self._max_attempts):
 			sub_logger = _FormatterLoggerAdapter(local_ctx.shared.logger)
-			result = await self._run_single_step(empty_storage, sub_logger)
+			result = await self._run_single_step(self._empty_storage, sub_logger)
 			if result['passed']:
 				return genvm_tool.tests.test.Result(
 					passed=True,
@@ -586,6 +632,8 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 
 		my_tmp_dir = self._tmp_dir.joinpath(tree_path)
 		suff = f'.{tree_path}'
+		if self._force_winch:
+			suff += f'.{_FORCED_WINCH}'
 
 		my_tmp_dir.mkdir(exist_ok=True, parents=True)
 
@@ -835,6 +883,7 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 							reroute_to=single_conf.get('reroute_to', reroute_to),
 							allow_two_workers=single_conf.get('allow_two_workers'),
 						),
+						extra_args=('--force-winch',) if self._force_winch else (),
 						request_extra=request_extra,
 						# A case may state the major the host claims, for the
 						# cases whose subject is what the executor does with a
@@ -923,6 +972,18 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 					'result_data': res.result_data,
 					'stderr': res.stderr,
 					'stdout': res.stdout,
+					'genvm_log': res.genvm_log,
+				},
+			}
+
+		backends = _wasm_backends(res.genvm_log)
+		if self._force_winch and any(b != _WINCH_BACKEND for b in backends):
+			return {
+				'passed': False,
+				'context': {
+					'reason': 'a wasm VM ignored --force-winch',
+					'tree_path': tree_path,
+					'wasm_backends': backends,
 					'genvm_log': res.genvm_log,
 				},
 			}
@@ -1018,9 +1079,53 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 			expected_hash_path = single_conf.get('runtime_hash_path')
 			compares_golden = False
 
+		# Don't check hash for timeouts, as they can be flaky
+		is_timeout = _is_timeout(res)
 		check_expected_hash = expected_hash_path is not None
-		if res.result_kind == host_fns.ResultCode.VM_ERROR and res.result_data == 'timeout':
-			check_expected_hash = False  # Don't check hash for timeouts, as they can be flaky
+		if is_timeout:
+			check_expected_hash = False
+
+		# Every step is compared, not only those with a golden; a case that is not
+		# `stable` queries modules, which answer each run anew
+		if (
+			self._force_winch
+			and 'stable' in self._test_case.description.tags
+			and not is_timeout
+		):
+			reference_path = self._test_case.tmp_dir.joinpath(tree_path, 'result.pickle')
+			if not reference_path.exists():
+				return {
+					'passed': False,
+					'context': {
+						'reason': 'the unforced run produced no result artifact',
+						'result_path': str(reference_path),
+						'tree_path': tree_path,
+					},
+				}
+			reference = pickle.loads(reference_path.read_bytes())
+			# Both runs reach wasm in the same VMs, so a forced run that reached
+			# none where the unforced one did compared nothing
+			reference_backends = _wasm_backends(reference.genvm_log)
+			if not _is_timeout(reference) and len(reference_backends) != len(backends):
+				return {
+					'passed': False,
+					'context': {
+						'reason': 'forced Winch ran wasm in a different number of VMs',
+						'tree_path': tree_path,
+						'exp': reference_backends,
+						'got': backends,
+					},
+				}
+			if not _is_timeout(reference) and reference.execution_hash != hash_data:
+				return {
+					'passed': False,
+					'context': {
+						'reason': 'forced Winch and the executor-picked backends disagree',
+						'tree_path': tree_path,
+						'exp': reference.execution_hash.hex(),
+						'got': hash_data.hex(),
+					},
+				}
 
 		if check_expected_hash:
 			expected_hash_path = Path(expected_hash_path)
@@ -1357,6 +1462,7 @@ def integration_test_single_executor(
 		executor_major=int(executor_version.removeprefix('v').split('.')[1]),
 		reroute_to=reroute_to,
 		save_hashes=save_hashes,
+		force_winch_variant=executor_integration_conf.get('force-winch-variant', False),
 		manager_service=manager_service,
 		modules_service=modules_service,
 		webdriver_service=webdriver_service,
@@ -1375,6 +1481,7 @@ def integration_test_directory(
 	modules_service: genvm_tool.tests.stage.collection.Service,
 	webdriver_service: genvm_tool.tests.stage.collection.Service,
 	ci: bool,
+	force_winch_variant: bool = False,
 ) -> None:
 	"""Collect one Jsonnet suite with the standard integration machinery."""
 	import _jsonnet
@@ -1405,6 +1512,7 @@ def integration_test_directory(
 				executor_major=executor_major,
 				reroute_to=reroute_to,
 				save_hashes=save_hashes,
+				force_winch_variant=force_winch_variant,
 				manager_service=manager_service,
 				modules_service=modules_service,
 				webdriver_service=webdriver_service,
@@ -1430,6 +1538,7 @@ def _single_integration_test(
 	executor_major: int,
 	reroute_to: str,
 	save_hashes: bool,
+	force_winch_variant: bool,
 	manager_service: genvm_tool.tests.stage.collection.Service,
 	modules_service: genvm_tool.tests.stage.collection.Service,
 	webdriver_service: genvm_tool.tests.stage.collection.Service,
@@ -1512,24 +1621,27 @@ def _single_integration_test(
 	# shared storage living at the test root (<artifacts>/cases/<test_name>/).
 	tmp_dir = local_ctx.shared.case_dir_for(test_name)
 
-	jsonnet_conf = _unfold_conf(
-		jsonnet_parsed,
-		{
-			'jsonnetDir': str(jsonnet_file.parent),
-			'fileBaseName': jsonnet_file.stem,
-			'tmpDir': str(tmp_dir),
-			**{
-				'executor' + key.replace('.', '').upper(): value
-				for key, value in build_info['executor_versions'].items()
+	def unfold(tmp: Path) -> dict:
+		return _unfold_conf(
+			jsonnet_parsed,
+			{
+				'jsonnetDir': str(jsonnet_file.parent),
+				'fileBaseName': jsonnet_file.stem,
+				'tmpDir': str(tmp),
+				**{
+					'executor' + key.replace('.', '').upper(): value
+					for key, value in build_info['executor_versions'].items()
+				},
 			},
-		},
-	)
+		)
 
+	jsonnet_conf = unfold(tmp_dir)
 	top_level_conf = {
 		k: v for k, v in jsonnet_conf.items() if k not in _TOP_LEVEL_METADATA_KEYS
 	}
-	entries = jsonnet_conf['entry']
-	flat_steps = _flatten_tree(entries)
+	flat_steps = _flatten_tree(jsonnet_conf['entry'])
+
+	variants = (False, True) if force_winch_variant and _host_runs_winch() else (False,)
 
 	is_unstable = 'unstable' in tags
 	max_attempts = 3 if is_unstable else 1
@@ -1554,52 +1666,62 @@ def _single_integration_test(
 		)
 	)
 
-	# Build tree_path -> step name map
-	step_names: dict[str, str] = {}
-	for tree_path, _dep, single_conf in flat_steps:
-		step_names[tree_path] = f'{test_name}/{tree_path}'
+	def step_name(force_winch: bool, tree_path: str) -> str:
+		if force_winch:
+			return f'{test_name}/{_FORCED_WINCH}/{tree_path}'
+		return f'{test_name}/{tree_path}'
 
-	# Create one test case per step
 	total_steps = len(flat_steps)
-	for tree_path, depends_on_tree_path, single_conf in flat_steps:
-		step_name = step_names[tree_path]
-		is_benchmark = single_conf.get('benchmark', False)
-		mode = single_conf.get('mode')
-		phase_tag = _PHASE_TAG_BY_MODE.get(mode) if isinstance(mode, str) else None
-		if phase_tag is None:
-			raise ValueError(f'{jsonnet_file}: step {tree_path}: unexpected mode {mode!r}')
+	for force_winch in variants:
+		variant_tags = frozen_tags
+		variant_steps = flat_steps
+		if force_winch:
+			variant_tags |= {'force-winch'}
+			variant_steps = _flatten_tree(unfold(tmp_dir / _FORCED_WINCH)['entry'])
 
-		if depends_on_tree_path is None:
-			deps = frozenset([prepare_name])
-		else:
-			deps = frozenset([step_names[depends_on_tree_path]])
+		# Create one test case per step
+		for tree_path, depends_on_tree_path, single_conf in variant_steps:
+			is_benchmark = single_conf.get('benchmark', False)
+			mode = single_conf.get('mode')
+			phase_tag = _PHASE_TAG_BY_MODE.get(mode) if isinstance(mode, str) else None
+			if phase_tag is None:
+				raise ValueError(f'{jsonnet_file}: step {tree_path}: unexpected mode {mode!r}')
 
-		step_desc = genvm_tool.tests.test.Description(
-			name=step_name,
-			needed_services=frozen_services,
-			tags=frozen_tags | {phase_tag},
-			depends_on=deps,
-		)
+			if depends_on_tree_path is None:
+				deps = {prepare_name}
+			else:
+				deps = {step_name(force_winch, depends_on_tree_path)}
+			# The unforced hash of this very step is what is compared to
+			if force_winch:
+				deps.add(step_name(False, tree_path))
 
-		# parent_tree_path from step_conf (original jsonnet base path,
-		# e.g. "0") is needed for storage path resolution in _run_single_step
-		ctx.add_case(
-			IntegrationSingleCase(
-				description=step_desc,
-				jsonnet_path=jsonnet_file,
-				cases_dir=cases_dir,
-				executor_major=executor_major,
-				reroute_to=reroute_to,
-				manager_service=manager_service,
-				tree_path=tree_path,
-				parent_tree_path=single_conf.get('parent_tree_path'),
-				single_conf=single_conf,
-				total_steps=total_steps,
-				tmp_dir=tmp_dir,
-				max_attempts=max_attempts,
-				debug_mode=debug_mode,
-				save_hashes=save_hashes,
-				is_benchmark=is_benchmark,
-				ci=ci,
+			step_desc = genvm_tool.tests.test.Description(
+				name=step_name(force_winch, tree_path),
+				needed_services=frozen_services,
+				tags=variant_tags | {phase_tag},
+				depends_on=frozenset(deps),
 			)
-		)
+
+			# parent_tree_path from step_conf (original jsonnet base path,
+			# e.g. "0") is needed for storage path resolution in _run_single_step
+			ctx.add_case(
+				IntegrationSingleCase(
+					description=step_desc,
+					jsonnet_path=jsonnet_file,
+					cases_dir=cases_dir,
+					executor_major=executor_major,
+					reroute_to=reroute_to,
+					manager_service=manager_service,
+					tree_path=tree_path,
+					parent_tree_path=single_conf.get('parent_tree_path'),
+					single_conf=single_conf,
+					total_steps=total_steps,
+					tmp_dir=tmp_dir,
+					max_attempts=max_attempts,
+					debug_mode=debug_mode,
+					save_hashes=save_hashes,
+					is_benchmark=is_benchmark,
+					ci=ci,
+					force_winch=force_winch,
+				)
+			)
