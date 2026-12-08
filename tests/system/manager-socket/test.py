@@ -626,6 +626,14 @@ class ManagerSocketStep(genvm_tool.tests.exec.step.Python):
 					assert report['memory']['limiter'] > 0
 					assert report['memory']['wasm_memory'] > 0
 					assert report['process']['max_rss'] > 0
+					det_modules = report['supervisor']['det']
+					assert det_modules['precompile_hits'] + det_modules['compiled_modules'] > 0
+					# no nondet VM ran, so no nondet module was loaded
+					assert report['supervisor']['nondet'] == {
+						'precompile_hits': 0,
+						'compiled_modules': 0,
+						'compilation_time': 0,
+					}
 					await client.send(
 						Methods.GET_ARTIFACT,
 						31,
