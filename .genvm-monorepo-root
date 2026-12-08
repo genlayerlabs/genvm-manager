@@ -2,6 +2,9 @@
     "$schema": "./support/schemas/genvm-monorepo-root.json",
     "version": "v0.6.0-rc13",
     "executor-lines": {
+        "v0.5": {
+            "status": "preview"
+        },
         "v0.4": {
             "status": "current"
         },
