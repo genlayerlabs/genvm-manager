@@ -59,7 +59,6 @@ serde = { version = "1.0.219", features = ["rc"] }
 serde_bytes = "0.11.17"
 serde_derive = "1.0.219"
 serde_json = { version = "1.0.140", features = ["preserve_order"] }
-serde_yaml = "0.9.34"
 sha3 = "0.12"
 signal-hook = "0.4.0"
 thiserror = "2.0.21"

@@ -209,7 +209,7 @@ fn handle_run(config: config::Config, args: CliArgsRun) -> Result<()> {
 pub fn entrypoint_run(args: CliArgsRun) -> Result<()> {
     let config = genvm_common::load_config(HashMap::new(), &args.config)
         .with_context(|| "loading config")?;
-    let config: config::Config = serde_yaml::from_value(config)?;
+    let config: config::Config = serde_json::from_value(config)?;
 
     config.base.setup_logging(std::io::stdout())?;
 

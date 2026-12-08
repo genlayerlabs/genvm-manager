@@ -1322,7 +1322,7 @@ fn request_field_names() -> Vec<&'static str> {
 }
 
 fn documented_properties(schema: &str) -> Vec<String> {
-    let doc: serde_yaml::Value = serde_yaml::from_str(
+    let doc: serde_json::Value = genvm_common::yaml::from_str(
         &std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../docs/website/src/impl-spec/appendix/manager-api.yaml"
@@ -1332,13 +1332,10 @@ fn documented_properties(schema: &str) -> Vec<String> {
     .expect("parsing the documented manager API");
 
     let properties = doc["components"]["schemas"][schema]["properties"]
-        .as_mapping()
+        .as_object()
         .unwrap_or_else(|| panic!("{schema} has no documented properties"));
 
-    let mut names: Vec<String> = properties
-        .keys()
-        .map(|k| k.as_str().expect("property name is a string").to_owned())
-        .collect();
+    let mut names: Vec<String> = properties.keys().cloned().collect();
     names.sort();
     names
 }
