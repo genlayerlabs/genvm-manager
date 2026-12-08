@@ -37,7 +37,7 @@ fn all_forks() -> chainforks::Active {
 /// The manifest the manager ships: two live lines, both semver major zero.
 /// `sha256` is post-install's pin map; the manager must tolerate it.
 fn live_manifest() -> Manifest {
-    serde_yaml::from_str(&format!(
+    genvm_common::yaml::from_str(&format!(
         "runner_forks: []\nexecutor_versions:\n  \"v0.2.17\":\n    fork: {V02}\n  \"v0.4.0-rc7\":\n    fork: {V04}\n    sha256:\n      amd64-linux: \"0000000000000000000000000000000000000000000000000000000000000000\"\n",
     ))
     .unwrap()
@@ -45,7 +45,7 @@ fn live_manifest() -> Manifest {
 
 /// 3 contiguous patches, the last behind its own fork.
 fn patch_manifest() -> Manifest {
-    serde_yaml::from_str(&format!(
+    genvm_common::yaml::from_str(&format!(
         "runner_forks: []\nexecutor_versions:\n  \"v0.4.0\":\n    fork: {V04}\n  \"v0.4.1\":\n    fork: {V04}\n  \"v0.4.2\":\n    fork: {V04_PATCH}\n",
     ))
     .unwrap()
@@ -124,7 +124,7 @@ fn a_newer_patch_behind_an_inactive_fork_is_skipped() {
 
 #[test]
 fn a_manifest_line_without_a_fork_is_rejected() {
-    let err = serde_yaml::from_str::<Manifest>(
+    let err = genvm_common::yaml::from_str::<Manifest>(
         "runner_forks: []\nexecutor_versions:\n  \"v0.4.0\": {}\n",
     )
     .err()
@@ -222,7 +222,7 @@ async fn startup_checks_the_manifest_and_default_network_against_the_schedule() 
 
 #[test]
 fn a_manifest_without_runner_forks_is_rejected() {
-    let err = serde_yaml::from_str::<Manifest>(&format!(
+    let err = genvm_common::yaml::from_str::<Manifest>(&format!(
         "executor_versions:\n  \"v0.4.0\":\n    fork: {V04}\n"
     ))
     .err()

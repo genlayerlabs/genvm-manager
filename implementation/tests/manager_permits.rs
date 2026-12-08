@@ -5,11 +5,11 @@ fn per_gib(yaml: &str) -> PermitsPerGig {
 }
 
 fn parse(yaml: &str) -> PermitsConfig {
-    serde_yaml::from_str(yaml).unwrap()
+    genvm_common::yaml::from_str(yaml).unwrap()
 }
 
 fn parse_err(yaml: &str) -> String {
-    serde_yaml::from_str::<PermitsConfig>(&format!("per_gib: {yaml}"))
+    genvm_common::yaml::from_str::<PermitsConfig>(&format!("per_gib: {yaml}"))
         .unwrap_err()
         .to_string()
 }

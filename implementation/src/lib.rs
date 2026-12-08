@@ -7,6 +7,10 @@ pub mod web;
 
 pub use scripting::filters;
 
+#[cfg(test)]
+#[path = "lib_test.rs"]
+mod tests;
+
 /// code point of the trailing `\uXXXX` escape, if the string ends in one
 fn trailing_unicode_escape(s: &str) -> Option<u32> {
     let start = s.len().checked_sub(6)?;

@@ -136,7 +136,7 @@ fn parse_manifest(
     chainforks: &chainforks::Schedule,
 ) -> anyhow::Result<Manifest> {
     let manifest: Manifest =
-        serde_yaml::from_str(content).with_context(|| "Failed to parse manifest YAML")?;
+        genvm_common::yaml::from_str(content).with_context(|| "Failed to parse manifest YAML")?;
     for (ver, ev) in &manifest.executor_versions {
         chainforks.check_defined(&ev.fork).with_context(|| {
             format!(

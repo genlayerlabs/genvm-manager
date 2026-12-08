@@ -270,7 +270,7 @@ impl CliArgs {
     fn load_config(&self) -> Result<Config> {
         let config = genvm_common::load_config(HashMap::new(), &self.config)
             .with_context(|| "loading config")?;
-        let mut config: Config = serde_yaml::from_value(config)?;
+        let mut config: Config = serde_json::from_value(config)?;
         self.apply_overrides(&mut config);
         Ok(config)
     }
