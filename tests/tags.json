@@ -22,7 +22,9 @@
     "phase-prepare": "Generated setup phase of a case",
     "phase-leader": "Generated leader phase of a case",
     "phase-validator": "Generated validator phase of a case",
-    "phase-sync": "Generated sync phase of a case"
+    "phase-sync": "Generated sync phase of a case",
+    "compiler-cranelift": "Generated variant of a non-python case forcing runtime_compiler cranelift",
+    "compiler-winch": "Generated variant of a non-python case forcing runtime_compiler winch"
   },
   "features": {
     "nondet": "Nondeterministic execution",

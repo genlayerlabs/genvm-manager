@@ -271,7 +271,13 @@ def _flatten_tree(
 	return result
 
 
-_TOP_LEVEL_METADATA_KEYS = frozenset({'entry', 'tags', 'debug_mode'})
+_TOP_LEVEL_METADATA_KEYS = frozenset({'entry', 'tags', 'debug_mode', 'cranelift_only'})
+
+# A line that opts in runs each non-python case once per backend; the first is
+# the reference the others' hashes are compared against.
+_RUNTIME_COMPILERS = ('cranelift', 'winch')
+# Logged once per VM whose contract ships its own wasm, with the backend it got
+_WASM_BACKEND_MESSAGE = 'wasm backend'
 
 # Ordered as in `genvm_common::DebugMode`; each level adds to the previous one.
 # `unsafe` is what every case has always run with: contracts name their runner
@@ -321,6 +327,9 @@ class IntegrationSingleCase(genvm_tool.tests.test.Case):
 	save_hashes: bool = True
 	is_benchmark: bool = False
 	ci: bool = False
+	# Forced `runtime_compiler`; `tmp_dir` then holds one subdirectory per value
+	runtime_compiler: str | None = None
+	cranelift_only: str | None = None
 
 	async def into_steps(self) -> list[genvm_tool.tests.exec.step.Step]:
 		step = IntegrationSingleStep(self)
@@ -469,6 +478,12 @@ FAKE_NODE_PUBLIC_KEY = '6478c39d71a8e469a2dfc5f467ab48e449012308228ab81aa2341107
 SIGNER_URL = 'https://test-server.genlayer.com/genvm/sign'
 
 
+def _is_timeout(res: base_host.RunHostAndProgramRes) -> bool:
+	return (
+		res.result_kind == host_fns.ResultCode.VM_ERROR and res.result_data == 'timeout'
+	)
+
+
 def _get_diffs[T](exp: T, got: T, dump: typing.Callable[[T], str]) -> dict | None:
 	if exp == got:
 		return None
@@ -511,7 +526,13 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 		self._parent_tree_path = case.parent_tree_path
 		self._single_conf = case.single_conf
 		self._total_steps = case.total_steps
-		self._tmp_dir = case.tmp_dir
+		self._empty_storage = case.tmp_dir.joinpath('empty-storage.pickle')
+		self._runtime_compiler = case.runtime_compiler
+		self._tmp_dir = (
+			case.tmp_dir
+			if case.runtime_compiler is None
+			else case.tmp_dir.joinpath(case.runtime_compiler)
+		)
 		self._max_attempts = case.max_attempts
 		self._debug_mode: base_host.DebugMode = case.debug_mode
 		self._save_hashes = case.save_hashes
@@ -523,12 +544,11 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 	async def run(
 		self, previous_results: list[typing.Any]
 	) -> genvm_tool.tests.test.Result:
-		empty_storage = self._tmp_dir.joinpath('empty-storage.pickle')
 		jsonnet_path = self._test_case.jsonnet_path
 
 		for attempt in range(self._max_attempts):
 			sub_logger = _FormatterLoggerAdapter(local_ctx.shared.logger)
-			result = await self._run_single_step(empty_storage, sub_logger)
+			result = await self._run_single_step(self._empty_storage, sub_logger)
 			if result['passed']:
 				return genvm_tool.tests.test.Result(
 					passed=True,
@@ -576,6 +596,45 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 			result=genvm_tool.tests.test.Result(passed=False, context={}, elapsed_seconds=0)
 		)
 
+	def _check_wasm_backends(
+		self, genvm_log: list[dict], no_wasm_vm: object
+	) -> str | None:
+		"""
+		Why the backends the executor picked contradict the forced one, if they do.
+
+		A wasm VM left on Cranelift would make the hash comparison vacuous, so it
+		fails unless the case declares `cranelift_only`, which in turn fails once
+		Winch runs one. Likewise a step that logs no backend fails unless it
+		declares `no_wasm_vm`, which fails once it logs one. A case without
+		variants must log no backend, or its wasm would never meet Winch.
+		"""
+		backends = [
+			r.get('backend') for r in genvm_log if r.get('message') == _WASM_BACKEND_MESSAGE
+		]
+		if self._runtime_compiler is None:
+			if backends:
+				return 'a wasm VM ran in a case without backend variants; tag it `wasm`'
+			return None
+		if no_wasm_vm is not None:
+			if not isinstance(no_wasm_vm, str) or not no_wasm_vm:
+				return '`no_wasm_vm` must be a non-empty reason'
+			if backends:
+				return f'a wasm VM logged its backend, drop `no_wasm_vm: {no_wasm_vm}`'
+			return None
+		if not backends:
+			return 'no wasm VM logged its backend; declare `no_wasm_vm` on the step if it spawns none'
+		expected = self._runtime_compiler
+		cranelift_only = self._test_case.cranelift_only
+		if expected == 'winch' and cranelift_only is not None:
+			if 'winch' in backends:
+				return f'a wasm VM ran on Winch, drop `cranelift_only: {cranelift_only}`'
+			return None
+		if any(b != expected for b in backends):
+			if expected == 'winch':
+				return 'a wasm VM ran on Cranelift; declare `cranelift_only` if it must'
+			return f'a wasm VM ignored runtime_compiler {expected}'
+		return None
+
 	async def _run_single_step(
 		self, empty_storage: Path, logger: 'origin_logger.Logger'
 	) -> dict:
@@ -586,6 +645,8 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 
 		my_tmp_dir = self._tmp_dir.joinpath(tree_path)
 		suff = f'.{tree_path}'
+		if self._runtime_compiler is not None:
+			suff += f'.{self._runtime_compiler}'
 
 		my_tmp_dir.mkdir(exist_ok=True, parents=True)
 
@@ -835,6 +896,11 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 							reroute_to=single_conf.get('reroute_to', reroute_to),
 							allow_two_workers=single_conf.get('allow_two_workers'),
 						),
+						extra_args=(
+							()
+							if self._runtime_compiler is None
+							else (f'--runtime-compiler={self._runtime_compiler}',)
+						),
 						request_extra=request_extra,
 						# A case may state the major the host claims, for the
 						# cases whose subject is what the executor does with a
@@ -923,6 +989,25 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 					'result_data': res.result_data,
 					'stderr': res.stderr,
 					'stdout': res.stdout,
+					'genvm_log': res.genvm_log,
+				},
+			}
+
+		backend_error = self._check_wasm_backends(
+			res.genvm_log, single_conf.get('no_wasm_vm')
+		)
+		if backend_error is not None:
+			return {
+				'passed': False,
+				'context': {
+					'reason': backend_error,
+					'tree_path': tree_path,
+					'runtime_compiler': self._runtime_compiler,
+					'wasm_backends': [
+						r.get('backend')
+						for r in res.genvm_log
+						if r.get('message') == _WASM_BACKEND_MESSAGE
+					],
 					'genvm_log': res.genvm_log,
 				},
 			}
@@ -1018,9 +1103,43 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 			expected_hash_path = single_conf.get('runtime_hash_path')
 			compares_golden = False
 
+		# Don't check hash for timeouts, as they can be flaky
+		is_timeout = _is_timeout(res)
 		check_expected_hash = expected_hash_path is not None
-		if res.result_kind == host_fns.ResultCode.VM_ERROR and res.result_data == 'timeout':
-			check_expected_hash = False  # Don't check hash for timeouts, as they can be flaky
+		if is_timeout:
+			check_expected_hash = False
+
+		# Every step is compared, not only those with a golden; a case that is not
+		# `stable` queries modules, which answer each backend's run anew
+		reference_compiler = _RUNTIME_COMPILERS[0]
+		if (
+			self._runtime_compiler not in (None, reference_compiler)
+			and 'stable' in self._test_case.description.tags
+			and not is_timeout
+		):
+			reference_path = self._test_case.tmp_dir.joinpath(
+				reference_compiler, tree_path, 'result.pickle'
+			)
+			if not reference_path.exists():
+				return {
+					'passed': False,
+					'context': {
+						'reason': f'{reference_compiler} produced no result artifact',
+						'result_path': str(reference_path),
+						'tree_path': tree_path,
+					},
+				}
+			reference = pickle.loads(reference_path.read_bytes())
+			if not _is_timeout(reference) and reference.execution_hash != hash_data:
+				return {
+					'passed': False,
+					'context': {
+						'reason': f'{self._runtime_compiler} and {reference_compiler} disagree',
+						'tree_path': tree_path,
+						'exp': reference.execution_hash.hex(),
+						'got': hash_data.hex(),
+					},
+				}
 
 		if check_expected_hash:
 			expected_hash_path = Path(expected_hash_path)
@@ -1357,6 +1476,9 @@ def integration_test_single_executor(
 		executor_major=int(executor_version.removeprefix('v').split('.')[1]),
 		reroute_to=reroute_to,
 		save_hashes=save_hashes,
+		runtime_compiler_variants=executor_integration_conf.get(
+			'runtime-compiler-variants', False
+		),
 		manager_service=manager_service,
 		modules_service=modules_service,
 		webdriver_service=webdriver_service,
@@ -1375,6 +1497,7 @@ def integration_test_directory(
 	modules_service: genvm_tool.tests.stage.collection.Service,
 	webdriver_service: genvm_tool.tests.stage.collection.Service,
 	ci: bool,
+	runtime_compiler_variants: bool = False,
 ) -> None:
 	"""Collect one Jsonnet suite with the standard integration machinery."""
 	import _jsonnet
@@ -1405,6 +1528,7 @@ def integration_test_directory(
 				executor_major=executor_major,
 				reroute_to=reroute_to,
 				save_hashes=save_hashes,
+				runtime_compiler_variants=runtime_compiler_variants,
 				manager_service=manager_service,
 				modules_service=modules_service,
 				webdriver_service=webdriver_service,
@@ -1430,6 +1554,7 @@ def _single_integration_test(
 	executor_major: int,
 	reroute_to: str,
 	save_hashes: bool,
+	runtime_compiler_variants: bool,
 	manager_service: genvm_tool.tests.stage.collection.Service,
 	modules_service: genvm_tool.tests.stage.collection.Service,
 	webdriver_service: genvm_tool.tests.stage.collection.Service,
@@ -1512,24 +1637,47 @@ def _single_integration_test(
 	# shared storage living at the test root (<artifacts>/cases/<test_name>/).
 	tmp_dir = local_ctx.shared.case_dir_for(test_name)
 
-	jsonnet_conf = _unfold_conf(
-		jsonnet_parsed,
-		{
-			'jsonnetDir': str(jsonnet_file.parent),
-			'fileBaseName': jsonnet_file.stem,
-			'tmpDir': str(tmp_dir),
-			**{
-				'executor' + key.replace('.', '').upper(): value
-				for key, value in build_info['executor_versions'].items()
+	def unfold(tmp: Path) -> dict:
+		return _unfold_conf(
+			jsonnet_parsed,
+			{
+				'jsonnetDir': str(jsonnet_file.parent),
+				'fileBaseName': jsonnet_file.stem,
+				'tmpDir': str(tmp),
+				**{
+					'executor' + key.replace('.', '').upper(): value
+					for key, value in build_info['executor_versions'].items()
+				},
 			},
-		},
-	)
+		)
 
+	jsonnet_conf = unfold(tmp_dir)
 	top_level_conf = {
 		k: v for k, v in jsonnet_conf.items() if k not in _TOP_LEVEL_METADATA_KEYS
 	}
-	entries = jsonnet_conf['entry']
-	flat_steps = _flatten_tree(entries)
+	flat_steps = _flatten_tree(jsonnet_conf['entry'])
+
+	# A zip may hold either python or wasm, so it needs the `wasm` tag; a case
+	# without variants that runs wasm anyway fails in `_run_single_step`
+	runtime_compilers: tuple[str | None, ...] = (None,)
+	if runtime_compiler_variants and (
+		'wasm' in jsonnet_conf.get('tags', [])
+		or any(
+			code.endswith(('.wat', '.wasm'))
+			for _, _, conf in flat_steps
+			if (code := conf.get('code')) is not None
+		)
+	):
+		runtime_compilers = _RUNTIME_COMPILERS
+	cranelift_only = jsonnet_conf.get('cranelift_only')
+	if cranelift_only is not None and (
+		not isinstance(cranelift_only, str) or not cranelift_only
+	):
+		raise ValueError(f'{jsonnet_file}: cranelift_only must be a non-empty reason')
+	if cranelift_only is not None and runtime_compilers == (None,):
+		raise ValueError(
+			f'{jsonnet_file}: cranelift_only on a case without backend variants'
+		)
 
 	is_unstable = 'unstable' in tags
 	max_attempts = 3 if is_unstable else 1
@@ -1554,52 +1702,65 @@ def _single_integration_test(
 		)
 	)
 
-	# Build tree_path -> step name map
-	step_names: dict[str, str] = {}
-	for tree_path, _dep, single_conf in flat_steps:
-		step_names[tree_path] = f'{test_name}/{tree_path}'
+	def step_name(runtime_compiler: str | None, tree_path: str) -> str:
+		if runtime_compiler is None:
+			return f'{test_name}/{tree_path}'
+		return f'{test_name}/{runtime_compiler}/{tree_path}'
 
-	# Create one test case per step
 	total_steps = len(flat_steps)
-	for tree_path, depends_on_tree_path, single_conf in flat_steps:
-		step_name = step_names[tree_path]
-		is_benchmark = single_conf.get('benchmark', False)
-		mode = single_conf.get('mode')
-		phase_tag = _PHASE_TAG_BY_MODE.get(mode) if isinstance(mode, str) else None
-		if phase_tag is None:
-			raise ValueError(f'{jsonnet_file}: step {tree_path}: unexpected mode {mode!r}')
+	for runtime_compiler in runtime_compilers:
+		compiler_tags = frozen_tags
+		compiler_tmp_dir = tmp_dir
+		if runtime_compiler is not None:
+			compiler_tags |= {f'compiler-{runtime_compiler}'}
+			compiler_tmp_dir /= runtime_compiler
 
-		if depends_on_tree_path is None:
-			deps = frozenset([prepare_name])
-		else:
-			deps = frozenset([step_names[depends_on_tree_path]])
+		# Create one test case per step
+		for tree_path, depends_on_tree_path, single_conf in _flatten_tree(
+			unfold(compiler_tmp_dir)['entry']
+		):
+			is_benchmark = single_conf.get('benchmark', False)
+			mode = single_conf.get('mode')
+			phase_tag = _PHASE_TAG_BY_MODE.get(mode) if isinstance(mode, str) else None
+			if phase_tag is None:
+				raise ValueError(f'{jsonnet_file}: step {tree_path}: unexpected mode {mode!r}')
 
-		step_desc = genvm_tool.tests.test.Description(
-			name=step_name,
-			needed_services=frozen_services,
-			tags=frozen_tags | {phase_tag},
-			depends_on=deps,
-		)
+			if depends_on_tree_path is None:
+				deps = {prepare_name}
+			else:
+				deps = {step_name(runtime_compiler, depends_on_tree_path)}
+			# The reference backend's hash of this very step is what is compared to
+			if runtime_compiler not in (None, _RUNTIME_COMPILERS[0]):
+				deps.add(step_name(_RUNTIME_COMPILERS[0], tree_path))
 
-		# parent_tree_path from step_conf (original jsonnet base path,
-		# e.g. "0") is needed for storage path resolution in _run_single_step
-		ctx.add_case(
-			IntegrationSingleCase(
-				description=step_desc,
-				jsonnet_path=jsonnet_file,
-				cases_dir=cases_dir,
-				executor_major=executor_major,
-				reroute_to=reroute_to,
-				manager_service=manager_service,
-				tree_path=tree_path,
-				parent_tree_path=single_conf.get('parent_tree_path'),
-				single_conf=single_conf,
-				total_steps=total_steps,
-				tmp_dir=tmp_dir,
-				max_attempts=max_attempts,
-				debug_mode=debug_mode,
-				save_hashes=save_hashes,
-				is_benchmark=is_benchmark,
-				ci=ci,
+			step_desc = genvm_tool.tests.test.Description(
+				name=step_name(runtime_compiler, tree_path),
+				needed_services=frozen_services,
+				tags=compiler_tags | {phase_tag},
+				depends_on=frozenset(deps),
 			)
-		)
+
+			# parent_tree_path from step_conf (original jsonnet base path,
+			# e.g. "0") is needed for storage path resolution in _run_single_step
+			ctx.add_case(
+				IntegrationSingleCase(
+					description=step_desc,
+					jsonnet_path=jsonnet_file,
+					cases_dir=cases_dir,
+					executor_major=executor_major,
+					reroute_to=reroute_to,
+					manager_service=manager_service,
+					tree_path=tree_path,
+					parent_tree_path=single_conf.get('parent_tree_path'),
+					single_conf=single_conf,
+					total_steps=total_steps,
+					tmp_dir=tmp_dir,
+					max_attempts=max_attempts,
+					debug_mode=debug_mode,
+					save_hashes=save_hashes,
+					is_benchmark=is_benchmark,
+					ci=ci,
+					runtime_compiler=runtime_compiler,
+					cranelift_only=cranelift_only,
+				)
+			)

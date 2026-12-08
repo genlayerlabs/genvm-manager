@@ -70,6 +70,15 @@ dev mode, where every execution hash moves
 can stop tracking sidecars altogether by returning `{'save-hashes': False}` from
 `integration()` in its `.genvm-tool.py`. Both active lines track sidecars
 
+On v0.4.x a case tagged `wasm` or with `.wat`/`.wasm` code runs as
+`<case>/cranelift/…` and `<case>/winch/…` (tags `compiler-cranelift`, `compiler-winch`): both meet the same
+goldens, in `stable` cases Winch's hashes must equal Cranelift's, and a wasm VM
+left on Cranelift fails unless the jsonnet sets `cranelift_only: '<reason>'`. A
+step that logs no wasm backend fails too, unless the step sets
+`no_wasm_vm: '<reason>'`, such as a Python step or a deploy refused before any
+VM starts. A case without variants fails once it runs wasm, so a zip holding
+wasm needs the `wasm` tag
+
 Neither switch turns off the leader-vs-validator/sync comparison: with sidecars
 disabled a non-main mode is compared against the main mode's hash from the same
 run instead. Only that comparison makes a determinism regression visible, and a
