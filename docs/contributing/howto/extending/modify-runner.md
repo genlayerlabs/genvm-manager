@@ -17,6 +17,23 @@ line owns its runner sources and pins
 Step 4 in detail, and why a hash is never restored by hand:
 [committing/runners.md](../committing/runners.md)
 
+## Archiving a Runner
+
+A changed runner gets a new hash, but contracts pinned to the old one must keep
+running. Before the change, freeze the old hash in `runners/archive/`:
+
+1. Copy its built zip, `build/out/runners/<id>/<aa>/<rest>.zip`, to
+   `runners/archive/<id>/<gvm32 hash>.zip`. The zip itself is shipped, not
+   rebuilt, so later edits of `make-zip.py` or the build python cannot move it
+2. Add `{ id; hash; zip; depends; }` to `runners/archive/default.nix`: `hash` is
+   the old SRI hash from `current.nix`, checked against the zip at evaluation,
+   and `depends` lists the `Depends` uids of its `runner.json`
+3. Set `supersedes = "<gvm32 hash>";` on the new pin
+
+The manifest lists an archived runner in `versions` but never as `latest`.
+Evaluation fails if one of its `depends` is no longer shipped, so re-pinning
+such a dependency means archiving its old hash too
+
 ## Gating a Runner
 
 A pin in `current.nix` may set 2 optional attributes, which end up in the
