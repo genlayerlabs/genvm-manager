@@ -24,7 +24,12 @@
       {
         "type": "object",
         "properties": {
-          "fees": { "$ref": "#/definitions/genvm-fees-conf" }
+          "fees": { "$ref": "#/definitions/genvm-fees-conf" },
+          "runtime_compiler": {
+            "description": "Backend for wasm that is not precompiled; deterministic results do not depend on it",
+            "enum": ["cranelift", "winch"],
+            "default": "winch"
+          }
         }
       }
     ]
