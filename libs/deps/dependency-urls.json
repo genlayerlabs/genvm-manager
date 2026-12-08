@@ -354,5 +354,29 @@
     "cpes": [
       "cpe:2.3:a:sqlite:sqlite:3.54.1:*:*:*:*:*:*:*"
     ]
+  },
+  {
+    "name": "bekko-embedding-v1-a25m-qint8-onnx",
+    "original_url": "https://huggingface.co/hotchpotch/bekko-embedding-v1-a25m/resolve/44f0b8af0f487acd0ccf1a7cb7ae7a29a6dfc09c/onnx/model_qint8_avx512_not_recommended.onnx",
+    "alternative_urls": [],
+    "hash": "sha256-nhc+KoRgEvupnB2fs+ezjMhg0ULdILqnjKQvrd5RZno=",
+    "must_preload": false,
+    "needed-for": [
+      "runners-all"
+    ],
+    "fetcher": "fetchurl",
+    "upload_as": "bekko-embedding-v1-a25m-44f0b8af-model_qint8_avx512_not_recommended.onnx"
+  },
+  {
+    "name": "bekko-embedding-v1-a25m-tokenizer",
+    "original_url": "https://huggingface.co/hotchpotch/bekko-embedding-v1-a25m/resolve/44f0b8af0f487acd0ccf1a7cb7ae7a29a6dfc09c/tokenizer.json",
+    "alternative_urls": [],
+    "hash": "sha256-i9RwdXEfdaFD0beOAaQcxlwcWRsA08/v/CPbB63OE5I=",
+    "must_preload": false,
+    "needed-for": [
+      "runners-all"
+    ],
+    "fetcher": "fetchurl",
+    "upload_as": "bekko-embedding-v1-a25m-44f0b8af-tokenizer.json"
   }
 ]
