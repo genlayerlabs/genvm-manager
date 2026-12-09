@@ -2,15 +2,14 @@
 """
 Flag open PRs whose branch has fallen behind its `v<X>-dev` base.
 
-`initial / behind-check` (incl_initial.yaml) already asserts 0-behind, but it only
-runs when the PR is pushed — a PR goes stale when the BASE moves, and nothing
-re-evaluates it then. So a PR can sit green for days even though repository
-policy requires it to contain the base tip before entering the merge train.
+CI does not fail a manager PR for being behind: it is squash-merged, and its
+executor lines are gated on fast-forwarding by `check-executor-prs`. GitHub's
+up-to-date rule and the merge train still refuse a `behind` PR, and a PR goes
+stale when the BASE moves, which no PR check re-evaluates.
 
-This tool re-evaluates on the other edge: every push to a dev branch sweeps the
+This tool re-evaluates on that edge: every push to a dev branch sweeps the
 PRs targeting it. It is deliberately advisory — it posts a check-run and a label,
-and both are cosmetic. Nothing here gates a merge: the authoritative 0-behind
-check stays in `initial`. The point is that the PR
+and both are cosmetic. Nothing here gates a merge. The point is that the PR
 page turns red the moment the branch goes stale rather than at merge time.
 
 Two surfaces, because they are visible in different places:
@@ -20,8 +19,8 @@ Two surfaces, because they are visible in different places:
 - a red `not rebased` label — the only one of the two visible in the PR *list*.
 
 Both are cleared as soon as the PR is 0 behind again. "Behind" comes from
-`behind.behind_by_api` — the same measurement the enforcing checks use, via the
-compare API, so nothing is checked out and fork PRs work the same as branch PRs.
+`behind.behind_by_api`, via the compare API, so nothing is checked out and fork
+PRs work the same as branch PRs.
 
 Repo and PR number resolve arg > env > default via gh_common; the token is
 optional (ambient `gh` auth when unset).
@@ -243,8 +242,8 @@ def post_check(head_sha: str, base: str, behind: int, *, stale: bool = False) ->
 			f'Repository policy refuses this branch until '
 			f'it contains the base tip:\n\n'
 			f'```sh\ngit fetch origin\ngit rebase origin/{base}\ngit push --force-with-lease\n```\n\n'
-			f'(Advisory: this check does not block anything. `initial / behind-check` '
-			f'is what actually enforces it.)'
+			f"(Advisory: this check does not block anything. GitHub's up-to-date "
+			f'rule and the merge train are what actually enforce it.)'
 		)
 	else:
 		conclusion = 'success'

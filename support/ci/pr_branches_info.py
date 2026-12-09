@@ -16,10 +16,10 @@ itself for "."; the executor mirror PR for a line)
 
 The manager is keyed as "." and compared branch-to-branch (base branch tip vs
 PR head). Each executor line is keyed by its submodule path and compared
-gitlink-to-gitlink: base_sha/head_sha are the submodule commits recorded at the
-manager base tip and at the PR head, and ahead_by/behind_by are measured inside
-the executor repo. A line whose gitlink is unchanged reports 0/0; use `.moved`
-to test that.
+gitlink-to-gitlink: base_sha/fork_sha/head_sha are the submodule commits recorded
+at the manager base tip, at the manager merge base and at the PR head, and
+ahead_by/behind_by are measured inside the executor repo. A line the PR did not
+move reports 0/0; use `.moved` to test that.
 
 Everything is read through the `gh` API, so no manager or submodule checkout is
 needed — this is safe to call from a workflow that holds secrets and never runs
@@ -68,6 +68,7 @@ class RepoInfo:
 	base_ref: str  # base branch the head is compared against
 	head_ref: str  # head branch (manager PR head; `pr/<line>/<head>` for a line)
 	base_sha: str | None
+	fork_sha: str | None  # at the manager merge base: where the PR started from
 	head_sha: str | None
 	ahead_by: int | None
 	behind_by: int | None
@@ -77,9 +78,9 @@ class RepoInfo:
 	@property
 	def moved(self) -> bool:
 		"""
-		The head points somewhere other than the base.
+		The PR moved the head: it differs from both the fork point and the base.
 		"""
-		return self.head_sha != self.base_sha
+		return self.head_sha not in (self.fork_sha, self.base_sha)
 
 	@property
 	def has_pr(self) -> bool:
@@ -147,9 +148,9 @@ def compare(
 	"""
 	GitHub `compare` of `base...head` in `repo`.
 
-	Returns `(base_tip_sha, ahead_by, behind_by)`, or None when the comparison is
-	not possible (allow_missing). `base_tip_sha` is the base ref's own commit; the
-	ahead/behind counts are relative to the merge base, matching git's
+	Returns `(base_tip_sha, merge_base_sha, ahead_by, behind_by)`, or None when the
+	comparison is not possible (allow_missing). `base_tip_sha` is the base ref's own
+	commit; the ahead/behind counts are relative to the merge base, matching git's
 	`rev-list --left-right base...head`. Only the counts are used, so the 250-commit
 	cap on the returned `commits` list is irrelevant.
 	"""
@@ -158,7 +159,12 @@ def compare(
 	)
 	if data is None:
 		return None
-	return data['base_commit']['sha'], data['ahead_by'], data['behind_by']
+	return (
+		data['base_commit']['sha'],
+		data['merge_base_commit']['sha'],
+		data['ahead_by'],
+		data['behind_by'],
+	)
 
 
 def submodule_sha(
@@ -225,7 +231,7 @@ def manager_info(
 	head_sha = pr['head']['sha']
 	compared = compare(manager_repo, base_ref, head_sha, manager_token)
 	assert compared is not None  # allow_missing=False raises instead
-	base_sha, ahead_by, behind_by = compared
+	base_sha, fork_sha, ahead_by, behind_by = compared
 	return RepoInfo(
 		path=MANAGER_PATH,
 		repo=manager_repo,
@@ -233,6 +239,7 @@ def manager_info(
 		base_ref=base_ref,
 		head_ref=head_ref,
 		base_sha=base_sha,
+		fork_sha=fork_sha,
 		head_sha=head_sha,
 		ahead_by=ahead_by,
 		behind_by=behind_by,
@@ -245,6 +252,7 @@ def executor_info(
 	line: str,
 	manager_repo: str,
 	manager_base_sha: str,
+	manager_fork_sha: str,
 	manager_head_sha: str,
 	manager_head_ref: str,
 	executor_repo: str,
@@ -254,7 +262,9 @@ def executor_info(
 	"""
 	RepoInfo for one executor line: its gitlink at the manager base vs head.
 
-	The executor mirror branch is deterministically named `pr/<line>/<head>` off
+	A line the PR left untouched since its fork point is never moved, behind or
+	unlandable, even if the base moved it since: the squash merge keeps the
+	base's gitlink. The executor mirror branch is deterministically named `pr/<line>/<head>` off
 	the manager PR's head ref (genvm_tool.common.Repo.feature_branch), so its
 	`pr_url` is the open PR of that branch into `<line>-dev`, if any.
 	"""
@@ -262,21 +272,23 @@ def executor_info(
 	base_ref = f'{line}-dev'
 	head_ref = f'pr/{line}/{manager_head_ref}'
 	base_sha = submodule_sha(manager_repo, path, manager_base_sha, manager_token)
+	fork_sha = (
+		base_sha
+		if manager_fork_sha == manager_base_sha
+		else submodule_sha(manager_repo, path, manager_fork_sha, manager_token)
+	)
 	head_sha = submodule_sha(manager_repo, path, manager_head_sha, manager_token)
 
-	if base_sha is not None and head_sha is not None:
-		if base_sha == head_sha:
-			ahead_by, behind_by = 0, 0  # gitlink unchanged; no need to ask the executor
-			landable = True
-		else:
-			# The gitlink moved. Ask the executor repo how far. allow_missing: the
-			# head gitlink may not be pushed to the executor yet (a PR that bumped the
-			# submodule pointer without pushing the executor side).
-			cmp = compare(
-				executor_repo, base_sha, head_sha, executor_token, allow_missing=True
-			)
-			ahead_by, behind_by = (None, None) if cmp is None else (cmp[1], cmp[2])
-			landable = cmp is not None
+	if fork_sha == head_sha or base_sha == head_sha:
+		ahead_by, behind_by = 0, 0  # nothing to land; no need to ask the executor
+		landable = True
+	elif base_sha is not None and head_sha is not None:
+		# The PR moved the gitlink. Ask the executor repo how far. allow_missing: the
+		# head gitlink may not be pushed to the executor yet (a PR that bumped the
+		# submodule pointer without pushing the executor side).
+		cmp = compare(executor_repo, base_sha, head_sha, executor_token, allow_missing=True)
+		ahead_by, behind_by = (None, None) if cmp is None else (cmp[2], cmp[3])
+		landable = cmp is not None
 	elif head_sha is not None:
 		# A newly added line has no old gitlink to compare against, but its pinned
 		# commit still has to be available for the post-merge branch creation.
@@ -294,6 +306,7 @@ def executor_info(
 		base_ref=base_ref,
 		head_ref=head_ref,
 		base_sha=base_sha,
+		fork_sha=fork_sha,
 		head_sha=head_sha,
 		ahead_by=ahead_by,
 		behind_by=behind_by,
@@ -318,6 +331,7 @@ def collect(
 	"""
 	manager = manager_info(pr_number, manager_repo, manager_token)
 	assert manager.base_sha is not None  # manager base branch always exists
+	assert manager.fork_sha is not None
 	assert manager.head_sha is not None
 	infos: dict[str, RepoInfo] = {manager.path: manager}
 	for version in configured_active_versions():
@@ -325,6 +339,7 @@ def collect(
 			f'v{version}',
 			manager_repo,
 			manager.base_sha,
+			manager.fork_sha,
 			manager.head_sha,
 			manager.head_ref,
 			executor_repo,

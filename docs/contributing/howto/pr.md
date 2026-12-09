@@ -54,7 +54,7 @@ The push then syncs executor branches as any manager push does
 
 | Check | Passes when |
 |---|---|
-| `validate-end` | Pre-commit hooks pass, the head is 0 commits behind base, and the executor precondition holds: every repo rebased, every pinned executor commit pushed. Forks skip the precondition |
+| `validate-end` | Pre-commit hooks pass and the executor precondition holds: every executor line the PR moves is rebased and its pinned commit pushed. The manager head may be behind base. Forks skip the precondition |
 | `full-tests` | The heavy matrix passed. It runs with the `run-full-tests` marker or a one-shot `/genvm-run-tests`; until then this commit status stays pending as *Not run*. A check run of the same name carries the result for the merge train, which cannot read statuses; GitHub lists it under an unrelated workflow. A fork PR never gets either, so it lands only through a maintainer's branch |
 
 A command runs beside the push run instead of cancelling it, so with
@@ -87,7 +87,7 @@ does fixing a defect you find in your own diff
 | --- | --- |
 | Panel does nothing | missing `ci-safe` |
 | `full-tests` pending, *Not run* | tick *Force run full tests* or comment `/genvm-run-tests` |
-| `... commit(s) behind base` | rebase, `push --force-with-lease` |
+| `executor ... commit(s) behind base` | rebase the executor commit on its `v<X>-dev`, bump the gitlink, `push --force-with-lease` |
 | `pinned commit ... is not on the executor repo` | push it, or tick *Provision executor PRs* |
 | Approval revoked | re-request approval for the current head |
 | Executor branch sync failed | inspect every reported line, resolve non-fast-forward divergence, rerun *branch / sync executor branches* |

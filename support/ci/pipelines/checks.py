@@ -5,9 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-import behind
 import ci_lib
-import gh_common
 from tools.versions import active_lines
 
 
@@ -159,68 +157,6 @@ class CommitMessages(ci_lib.Pipeline):
 		return rc
 
 
-def pr_field(pr: str, field: str) -> str:
-	"""
-	One field of a PR, read from the API.
-
-	The PR-scoped checks must not depend on `github.event.pull_request.*`: that
-	payload is absent on the panel's `workflow_dispatch`, which is how they came
-	to skip on exactly the runs the App accepts. A PR number is available
-	on every triggering event, so everything else is resolved from it here.
-	"""
-	return gh_common.gh_manager(
-		'api', f'repos/{gh_common.repo()}/pulls/{pr}', '--jq', f'.{field}'
-	).strip()
-
-
-class BehindCheck(ci_lib.Pipeline):
-	"""
-	Fail unless the PR head already contains its base tip (0 commits behind).
-	"""
-
-	def name(self) -> str:
-		return 'behind-check'
-
-	def add_to(self, parser: argparse.ArgumentParser) -> None:
-		gh_common.add_args(parser, executor_repo=False, head_ref=False)
-
-	def handler(self, args: argparse.Namespace) -> int:
-		ctx = gh_common.Ctx.from_args(args)
-		gh_common.set_ctx(ctx)
-		pr = ctx.pr_number_opt
-		if not pr:
-			ci_lib.github_error('PR must be set (the PR number to check)')
-			return 1
-		base = os.environ.get('BASE', '') or pr_field(pr, 'base.ref')
-		if not base:
-			ci_lib.github_error(f'could not resolve the base branch of PR #{pr}')
-			return 1
-
-		# Resolve both sides by explicit refspec so this also works for fork PRs,
-		# whose head sha is not fetchable on its own.
-		ci_lib.run(
-			[
-				'git',
-				'fetch',
-				'--no-tags',
-				'--no-recurse-submodules',
-				'origin',
-				f'+refs/heads/{base}:refs/base',
-				f'+refs/pull/{pr}/head:refs/prhead',
-			]
-		)
-
-		count = behind.behind_by_git('refs/base', 'refs/prhead')
-		if count:
-			ci_lib.github_error(
-				f'PR is {count} commit(s) behind {base}; update/rebase the branch so it '
-				f'is 0 behind before merging'
-			)
-			return 1
-		print(f'0 commits behind {base}')
-		return 0
-
-
 SUMMARY_DIFF_LIMIT = 512 * 1024
 
 
@@ -310,4 +246,4 @@ class CargoClippy(ci_lib.Pipeline):
 		return 1
 
 
-COMMANDS = [CommitHooks(), CommitMessages(), BehindCheck(), CargoClippy()]
+COMMANDS = [CommitHooks(), CommitMessages(), CargoClippy()]
