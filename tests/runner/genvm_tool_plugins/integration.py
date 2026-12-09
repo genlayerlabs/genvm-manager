@@ -275,10 +275,12 @@ _TOP_LEVEL_METADATA_KEYS = frozenset({'entry', 'tags', 'debug_mode'})
 
 # Logged once per VM that runs wasm, with the backend it got
 _WASM_BACKEND_MESSAGE = 'wasm backend'
+# Variants of a case that run every VM on one backend, named as the executor
+# logs it; their hashes must equal those of the case itself, where the executor
+# picks each VM's backend
 _WINCH_BACKEND = 'winch'
-# The variant of a case that runs every VM on Winch; its hashes must equal
-# those of the case itself, where the executor picks each VM's backend
-_FORCED_WINCH = 'winch'
+_CRANELIFT_BACKEND = 'cranelift'
+ForcedBackend = typing.Literal['winch', 'cranelift']
 
 
 def _wasm_backends(genvm_log: list[dict]) -> list:
@@ -291,7 +293,10 @@ def _host_runs_winch() -> bool:
 	"""
 	Mirrors the executor, which refuses `--force-winch` on any other host.
 	"""
-	if os.uname().machine != 'x86_64':
+	machine = os.uname().machine
+	if machine in ('aarch64', 'arm64'):
+		return True
+	if machine != 'x86_64':
 		return False
 	try:
 		cpuinfo = Path('/proc/cpuinfo').read_text()
@@ -305,7 +310,7 @@ def _host_runs_winch() -> bool:
 		),
 		[],
 	)
-	return 'avx' in flags and 'avx2' in flags
+	return 'avx' in flags
 
 
 # Ordered as in `genvm_common::DebugMode`; each level adds to the previous one.
@@ -356,8 +361,8 @@ class IntegrationSingleCase(genvm_tool.tests.test.Case):
 	save_hashes: bool = True
 	is_benchmark: bool = False
 	ci: bool = False
-	# Runs with `--force-winch`, in the `_FORCED_WINCH` subdirectory of `tmp_dir`
-	force_winch: bool = False
+	# Runs with `--force-<backend>`, in the `<backend>` subdirectory of `tmp_dir`
+	forced_backend: ForcedBackend | None = None
 
 	async def into_steps(self) -> list[genvm_tool.tests.exec.step.Step]:
 		step = IntegrationSingleStep(self)
@@ -555,9 +560,11 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 		self._single_conf = case.single_conf
 		self._total_steps = case.total_steps
 		self._empty_storage = case.tmp_dir.joinpath('empty-storage.pickle')
-		self._force_winch = case.force_winch
+		self._forced_backend = case.forced_backend
 		self._tmp_dir = (
-			case.tmp_dir.joinpath(_FORCED_WINCH) if case.force_winch else case.tmp_dir
+			case.tmp_dir.joinpath(case.forced_backend)
+			if case.forced_backend is not None
+			else case.tmp_dir
 		)
 		self._max_attempts = case.max_attempts
 		self._debug_mode: base_host.DebugMode = case.debug_mode
@@ -632,8 +639,8 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 
 		my_tmp_dir = self._tmp_dir.joinpath(tree_path)
 		suff = f'.{tree_path}'
-		if self._force_winch:
-			suff += f'.{_FORCED_WINCH}'
+		if self._forced_backend is not None:
+			suff += f'.{self._forced_backend}'
 
 		my_tmp_dir.mkdir(exist_ok=True, parents=True)
 
@@ -883,7 +890,11 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 							reroute_to=single_conf.get('reroute_to', reroute_to),
 							allow_two_workers=single_conf.get('allow_two_workers'),
 						),
-						extra_args=('--force-winch',) if self._force_winch else (),
+						extra_args=(
+							(f'--force-{self._forced_backend}',)
+							if self._forced_backend is not None
+							else ()
+						),
 						request_extra=request_extra,
 						# A case may state the major the host claims, for the
 						# cases whose subject is what the executor does with a
@@ -977,11 +988,13 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 			}
 
 		backends = _wasm_backends(res.genvm_log)
-		if self._force_winch and any(b != _WINCH_BACKEND for b in backends):
+		if self._forced_backend is not None and any(
+			b != self._forced_backend for b in backends
+		):
 			return {
 				'passed': False,
 				'context': {
-					'reason': 'a wasm VM ignored --force-winch',
+					'reason': f'a wasm VM ignored --force-{self._forced_backend}',
 					'tree_path': tree_path,
 					'wasm_backends': backends,
 					'genvm_log': res.genvm_log,
@@ -1088,7 +1101,7 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 		# Every step is compared, not only those with a golden; a case that is not
 		# `stable` queries modules, which answer each run anew
 		if (
-			self._force_winch
+			self._forced_backend is not None
 			and 'stable' in self._test_case.description.tags
 			and not is_timeout
 		):
@@ -1110,7 +1123,7 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 				return {
 					'passed': False,
 					'context': {
-						'reason': 'forced Winch ran wasm in a different number of VMs',
+						'reason': f'forced {self._forced_backend} ran wasm in a different number of VMs',
 						'tree_path': tree_path,
 						'exp': reference_backends,
 						'got': backends,
@@ -1120,7 +1133,7 @@ class IntegrationSingleStep(genvm_tool.tests.exec.step.Python):
 				return {
 					'passed': False,
 					'context': {
-						'reason': 'forced Winch and the executor-picked backends disagree',
+						'reason': f'forced {self._forced_backend} and the executor-picked backends disagree',
 						'tree_path': tree_path,
 						'exp': reference.execution_hash.hex(),
 						'got': hash_data.hex(),
@@ -1462,7 +1475,9 @@ def integration_test_single_executor(
 		executor_major=int(executor_version.removeprefix('v').split('.')[1]),
 		reroute_to=reroute_to,
 		save_hashes=save_hashes,
-		force_winch_variant=executor_integration_conf.get('force-winch-variant', False),
+		forced_backend_variants=executor_integration_conf.get(
+			'forced-backend-variants', False
+		),
 		manager_service=manager_service,
 		modules_service=modules_service,
 		webdriver_service=webdriver_service,
@@ -1481,7 +1496,7 @@ def integration_test_directory(
 	modules_service: genvm_tool.tests.stage.collection.Service,
 	webdriver_service: genvm_tool.tests.stage.collection.Service,
 	ci: bool,
-	force_winch_variant: bool = False,
+	forced_backend_variants: bool = False,
 ) -> None:
 	"""Collect one Jsonnet suite with the standard integration machinery."""
 	import _jsonnet
@@ -1512,7 +1527,7 @@ def integration_test_directory(
 				executor_major=executor_major,
 				reroute_to=reroute_to,
 				save_hashes=save_hashes,
-				force_winch_variant=force_winch_variant,
+				forced_backend_variants=forced_backend_variants,
 				manager_service=manager_service,
 				modules_service=modules_service,
 				webdriver_service=webdriver_service,
@@ -1538,7 +1553,7 @@ def _single_integration_test(
 	executor_major: int,
 	reroute_to: str,
 	save_hashes: bool,
-	force_winch_variant: bool,
+	forced_backend_variants: bool,
 	manager_service: genvm_tool.tests.stage.collection.Service,
 	modules_service: genvm_tool.tests.stage.collection.Service,
 	webdriver_service: genvm_tool.tests.stage.collection.Service,
@@ -1641,7 +1656,12 @@ def _single_integration_test(
 	}
 	flat_steps = _flatten_tree(jsonnet_conf['entry'])
 
-	variants = (False, True) if force_winch_variant and _host_runs_winch() else (False,)
+	variants: list[ForcedBackend | None] = [None]
+	if forced_backend_variants:
+		# Cranelift runs on any host, Winch only where the executor accepts it
+		if _host_runs_winch():
+			variants.append(_WINCH_BACKEND)
+		variants.append(_CRANELIFT_BACKEND)
 
 	is_unstable = 'unstable' in tags
 	max_attempts = 3 if is_unstable else 1
@@ -1666,18 +1686,18 @@ def _single_integration_test(
 		)
 	)
 
-	def step_name(force_winch: bool, tree_path: str) -> str:
-		if force_winch:
-			return f'{test_name}/{_FORCED_WINCH}/{tree_path}'
+	def step_name(forced_backend: ForcedBackend | None, tree_path: str) -> str:
+		if forced_backend is not None:
+			return f'{test_name}/{forced_backend}/{tree_path}'
 		return f'{test_name}/{tree_path}'
 
 	total_steps = len(flat_steps)
-	for force_winch in variants:
+	for forced_backend in variants:
 		variant_tags = frozen_tags
 		variant_steps = flat_steps
-		if force_winch:
-			variant_tags |= {'force-winch'}
-			variant_steps = _flatten_tree(unfold(tmp_dir / _FORCED_WINCH)['entry'])
+		if forced_backend is not None:
+			variant_tags |= {f'force-{forced_backend}'}
+			variant_steps = _flatten_tree(unfold(tmp_dir / forced_backend)['entry'])
 
 		# Create one test case per step
 		for tree_path, depends_on_tree_path, single_conf in variant_steps:
@@ -1690,13 +1710,13 @@ def _single_integration_test(
 			if depends_on_tree_path is None:
 				deps = {prepare_name}
 			else:
-				deps = {step_name(force_winch, depends_on_tree_path)}
+				deps = {step_name(forced_backend, depends_on_tree_path)}
 			# The unforced hash of this very step is what is compared to
-			if force_winch:
-				deps.add(step_name(False, tree_path))
+			if forced_backend is not None:
+				deps.add(step_name(None, tree_path))
 
 			step_desc = genvm_tool.tests.test.Description(
-				name=step_name(force_winch, tree_path),
+				name=step_name(forced_backend, tree_path),
 				needed_services=frozen_services,
 				tags=variant_tags | {phase_tag},
 				depends_on=frozenset(deps),
@@ -1722,6 +1742,6 @@ def _single_integration_test(
 					save_hashes=save_hashes,
 					is_benchmark=is_benchmark,
 					ci=ci,
-					force_winch=force_winch,
+					forced_backend=forced_backend,
 				)
 			)
