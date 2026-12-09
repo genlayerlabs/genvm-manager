@@ -70,12 +70,14 @@ dev mode, where every execution hash moves
 can stop tracking sidecars altogether by returning `{'save-hashes': False}` from
 `integration()` in its `.genvm-tool.py`. Both active lines track sidecars
 
-On an x86_64 host with AVX2, a line returning `{'force-winch-variant': True}`
-(v0.5.x) also runs every case as `<case>/winch/…`, tagged `force-winch`, with
-every wasm VM forced onto Winch by the executor's debug-only `--force-winch`.
-It meets the same goldens, and in
-`stable` cases its hashes, and its count of `wasm backend` log lines, must equal
-those of `<case>/…`, where the executor picks each VM's backend
+A line returning `{'forced-backend-variants': True}` (v0.5.x) also runs every
+case as `<case>/cranelift/…`, tagged `force-cranelift`, and, on aarch64 or on
+x86_64 with AVX, as `<case>/winch/…`, tagged `force-winch`. They force every
+wasm VM onto one compiler with the executor's debug-only `--force-cranelift`
+and `--force-winch`. Each meets the same goldens, and in `stable` cases its
+hashes, and its count of `wasm backend` log lines, must equal those of
+`<case>/…`, where the executor picks each VM's backend. Filter one variant out
+with `--filter-tag '!force-winch'`
 
 Neither switch turns off the leader-vs-validator/sync comparison: with sidecars
 disabled a non-main mode is compared against the main mode's hash from the same
