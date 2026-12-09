@@ -23,7 +23,8 @@
     "phase-leader": "Generated leader phase of a case",
     "phase-validator": "Generated validator phase of a case",
     "phase-sync": "Generated sync phase of a case",
-    "force-winch": "Generated variant of a case that runs every wasm VM on Winch"
+    "force-winch": "Generated variant of a case that runs every wasm VM on Winch",
+    "force-cranelift": "Generated variant of a case that runs every wasm VM on Cranelift"
   },
   "features": {
     "nondet": "Nondeterministic execution",
