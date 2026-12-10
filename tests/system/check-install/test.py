@@ -68,10 +68,40 @@ def _add_undefined_runner_fork_case(
 	)
 
 
+def _add_shipped_install_case(
+	ctx: genvm_tool.tests.stage.collection.Context, build_dir: Path
+) -> None:
+	"""
+	The unmodified install passes, which includes every registry runner's wasm
+	staying within the user wasm caps that registry runners skip at run time
+	"""
+
+	async def run(previous_results):
+		start = time.monotonic()
+		exit_code, output = await _run_check_install(build_dir)
+		return Result(
+			passed=exit_code == 0,
+			context={'exit_code': exit_code, 'output': output},
+			elapsed_seconds=time.monotonic() - start,
+		)
+
+	desc = genvm_tool.tests.test.Description(
+		name='tests/system/check-install/shipped-install',
+		tags=frozenset({'integration', 'stable', 'feature-check-install'}),
+		console_pool=True,
+	)
+	ctx.add_case(
+		genvm_tool.tests.test.StepsCase(
+			description=desc, steps=[genvm_tool.tests.exec.step.PythonFunction(run)]
+		)
+	)
+
+
 def collect(ctx: genvm_tool.tests.stage.collection.Context) -> None:
 	build_info = json.loads(
 		ctx.shared.root_dir.joinpath('build', 'info.json').read_text()
 	)
+	_add_shipped_install_case(ctx, Path(build_info['build_dir']))
 	_add_undefined_runner_fork_case(
 		ctx, Path(build_info['build_dir']), build_info['executor_versions']['v0.4']
 	)

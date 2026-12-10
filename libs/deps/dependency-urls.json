@@ -219,7 +219,9 @@
     "name": "lua-5.3.6",
     "nix_der_name": "source",
     "original_url": "https://github.com/lua/lua/archive/75ea9ccbea7c4886f30da147fb67b693b2624c26.tar.gz",
-    "alternative_urls": [],
+    "alternative_urls": [
+      "https://storage.googleapis.com/genvm-artifacts/75ea9ccbea7c4886f30da147fb67b693b2624c26.tar.gz"
+    ],
     "hash": "sha256-5pIGFXxDh7/kYZjz4PNP6icAULit6ufqig+IvaLxYCU=",
     "must_preload": false,
     "needed-for": [
@@ -242,7 +244,9 @@
     "name": "musl-1.2.6",
     "nix_der_name": "source",
     "original_url": "https://github.com/kraj/musl/archive/9fa28ece75d8a2191de7c5bb53bed224c5947417.tar.gz",
-    "alternative_urls": [],
+    "alternative_urls": [
+      "https://storage.googleapis.com/genvm-artifacts/9fa28ece75d8a2191de7c5bb53bed224c5947417.tar.gz"
+    ],
     "hash": "sha256-vcI36q0+leXQBuGms1Uf0IF6U4KLGmW3Yz2t7cpNw5k=",
     "must_preload": false,
     "needed-for": [
@@ -341,7 +345,9 @@
     "name": "sqlite-amalgamation-3.54.1",
     "nix_der_name": "source",
     "original_url": "https://www.sqlite.org/2026/sqlite-amalgamation-3540100.zip",
-    "alternative_urls": [],
+    "alternative_urls": [
+      "https://storage.googleapis.com/genvm-artifacts/sqlite-amalgamation-3540100.zip"
+    ],
     "hash": "sha256-NFLUmOWa5iXvBsM98QW3nw/PulG9H3iI6V9vMnpcBK4=",
     "must_preload": false,
     "needed-for": [
@@ -354,5 +360,33 @@
     "cpes": [
       "cpe:2.3:a:sqlite:sqlite:3.54.1:*:*:*:*:*:*:*"
     ]
+  },
+  {
+    "name": "bekko-embedding-v1-a25m-qint8-onnx",
+    "original_url": "https://huggingface.co/hotchpotch/bekko-embedding-v1-a25m/resolve/44f0b8af0f487acd0ccf1a7cb7ae7a29a6dfc09c/onnx/model_qint8_avx512_not_recommended.onnx",
+    "alternative_urls": [
+      "https://storage.googleapis.com/genvm-artifacts/bekko-embedding-v1-a25m-44f0b8af-model_qint8_avx512_not_recommended.onnx"
+    ],
+    "hash": "sha256-nhc+KoRgEvupnB2fs+ezjMhg0ULdILqnjKQvrd5RZno=",
+    "must_preload": false,
+    "needed-for": [
+      "runners-all"
+    ],
+    "fetcher": "fetchurl",
+    "upload_as": "bekko-embedding-v1-a25m-44f0b8af-model_qint8_avx512_not_recommended.onnx"
+  },
+  {
+    "name": "bekko-embedding-v1-a25m-tokenizer",
+    "original_url": "https://huggingface.co/hotchpotch/bekko-embedding-v1-a25m/resolve/44f0b8af0f487acd0ccf1a7cb7ae7a29a6dfc09c/tokenizer.json",
+    "alternative_urls": [
+      "https://storage.googleapis.com/genvm-artifacts/bekko-embedding-v1-a25m-44f0b8af-tokenizer.json"
+    ],
+    "hash": "sha256-i9RwdXEfdaFD0beOAaQcxlwcWRsA08/v/CPbB63OE5I=",
+    "must_preload": false,
+    "needed-for": [
+      "runners-all"
+    ],
+    "fetcher": "fetchurl",
+    "upload_as": "bekko-embedding-v1-a25m-44f0b8af-tokenizer.json"
   }
 ]

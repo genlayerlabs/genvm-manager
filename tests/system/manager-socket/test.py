@@ -618,7 +618,7 @@ class ManagerSocketStep(genvm_tool.tests.exec.step.Python):
 					metrics = finished['metrics']
 					assert metrics['nested_executors'] == []
 					executor = metrics['executor']
-					assert executor['version'].startswith('v0.4'), executor['version']
+					assert executor['version'].startswith('v0.5'), executor['version']
 					report = executor['report']
 					assert report['vms']['det/initial']['count'] == 1
 					assert report['vms']['det/initial']['cpu'] > 0
