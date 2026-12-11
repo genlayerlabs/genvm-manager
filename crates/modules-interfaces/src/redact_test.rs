@@ -157,7 +157,7 @@ fn matched_key_replaces_whole_value() {
 #[test]
 fn redacts_any_value_type() {
     let mut v = map(vec![
-        ("key", GenericValue::Number(1234.0)),
+        ("key", GenericValue::from(1234_i64)),
         ("token", GenericValue::Bytes(vec![1, 2])),
         ("secret", GenericValue::Null),
     ]);

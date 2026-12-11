@@ -306,7 +306,7 @@ async fn check_llm_availability(
             host_data: genvm_modules_interfaces::HostData {
                 node_address: "test_node".to_owned(),
                 tx_id: "test_tx".to_owned(),
-                rest: serde_json::Map::new(),
+                rest: Default::default(),
             },
             gas_data: std::collections::BTreeMap::new(),
             initial_time_units_allocation: 0,

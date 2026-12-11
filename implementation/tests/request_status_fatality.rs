@@ -79,7 +79,7 @@ fn assert_status_not_ok(err: common::ModuleError) {
     assert!(
         matches!(
             err.ctx.get("status"),
-            Some(genvm_modules_interfaces::GenericValue::Number(s)) if *s == 500.0
+            Some(genvm_modules_interfaces::GenericValue::Number(s)) if *s == num_bigint::BigInt::from(500)
         ),
         "the status must survive into ctx for the caller to act on: {:?}",
         err.ctx
@@ -130,6 +130,77 @@ async fn json_bad_status_raises_a_fatal_status_not_ok() {
     .expect("a 500 with error_on_status must fail");
 
     assert_status_not_ok(module_err(err));
+}
+
+// -- the JSON body carried in the error ---------------------------------
+
+async fn json_status_error(body: &'static [u8]) -> common::ModuleError {
+    let addr = serve(
+        "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\n",
+        body,
+    )
+    .await;
+    let url = format!("http://{addr}/");
+
+    let err = scripting::send_request_get_lua_compatible_response_json(
+        &metrics(),
+        &url,
+        get(&url),
+        true,
+        usize::MAX,
+    )
+    .await
+    .err()
+    .expect("a 500 with error_on_status must fail");
+    module_err(err)
+}
+
+/// Integer-valued details, including `u64::MAX`, reach the error as the
+/// body, and the error is encodable as calldata
+#[tokio::test]
+async fn json_error_body_with_integers_is_kept() {
+    common::tests::setup();
+
+    let err = json_status_error(br#"{"code":42,"big":18446744073709551615,"two":2}"#).await;
+    assert_status_not_ok(err.clone());
+    assert!(!err.ctx.contains_key("body_error"), "{:?}", err.ctx);
+    let Some(genvm_modules_interfaces::GenericValue::Map(body)) = err.ctx.get("body") else {
+        panic!("expected a map body: {:?}", err.ctx);
+    };
+    let int = |k: &str| match body.get(k) {
+        Some(genvm_modules_interfaces::GenericValue::Number(n)) => n.clone(),
+        other => panic!("{k}: {other:?}"),
+    };
+    assert_eq!(int("code"), num_bigint::BigInt::from(42));
+    assert_eq!(int("big"), num_bigint::BigInt::from(u64::MAX));
+    assert_eq!(int("two"), num_bigint::BigInt::from(2));
+    let _ = genlayer_calldata::to_value(&genvm_modules_interfaces::GenericValue::Map(
+        err.ctx.clone(),
+    ));
+}
+
+/// A body with a fraction cannot be carried: the error keeps its
+/// classification, url, status and headers, replaces `body` with `body_error`
+/// and does not turn the number into text
+#[tokio::test]
+async fn json_error_body_with_a_fraction_becomes_body_error() {
+    common::tests::setup();
+
+    let err = json_status_error(br#"{"retry_after":1.5}"#).await;
+    assert_status_not_ok(err.clone());
+    assert!(!err.ctx.contains_key("body"), "{:?}", err.ctx);
+    assert!(
+        matches!(
+            err.ctx.get("body_error"),
+            Some(genvm_modules_interfaces::GenericValue::Str(m)) if !m.is_empty()
+        ),
+        "{:?}",
+        err.ctx
+    );
+    assert!(err.ctx.contains_key("url") && err.ctx.contains_key("headers"));
+    let _ = genlayer_calldata::to_value(&genvm_modules_interfaces::GenericValue::Map(
+        err.ctx.clone(),
+    ));
 }
 
 // -- error_on_status = false: the status is just data -----------------
