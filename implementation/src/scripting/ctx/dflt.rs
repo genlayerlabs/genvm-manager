@@ -14,6 +14,30 @@ use super::req::Request;
 
 use super::CtxPart;
 
+/// What a script may put in a log line. Unlike `GenericValue` it is never
+/// encoded as calldata, so it keeps floats
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(untagged)]
+enum LogValue {
+    Null,
+    Bool(bool),
+    Str(String),
+    Bytes(#[serde(with = "serde_bytes")] Vec<u8>),
+    Int(i64),
+    Float(f64),
+    Map(BTreeMap<String, LogValue>),
+    Array(Vec<LogValue>),
+}
+
+impl LogValue {
+    fn as_str(&self) -> Option<&str> {
+        match self {
+            LogValue::Str(s) => Some(s),
+            _ => None,
+        }
+    }
+}
+
 static START: std::sync::LazyLock<std::time::Instant> =
     std::sync::LazyLock::new(std::time::Instant::now);
 
@@ -72,7 +96,7 @@ pub fn create_global(
     dflt.set("data_dir", config.data_dir.as_str())?;
 
     dflt.set("log_json", vm.create_function(|vm: &mlua::Lua, data: mlua::Value| {
-        let mut as_serde: BTreeMap<String, genvm_modules_interfaces::GenericValue> = vm.from_value(data)?;
+        let mut as_serde: BTreeMap<String, LogValue> = vm.from_value(data)?;
 
         let level = as_serde.remove("level");
         let level = level.and_then(|x| x.as_str().map(|x| x.to_owned())).map(|x| logger::Level::from_str(&x).unwrap_or(logger::Level::Info)).unwrap_or(logger::Level::Info);

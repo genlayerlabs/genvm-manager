@@ -487,6 +487,29 @@ local function wait_until(until_ms)
 	lib.rs.sleep_seconds(math.min(delay, MAX_WAIT_SECONDS))
 end
 
+--- Copy of `value` without the numbers calldata cannot carry. A `user_error`
+--- is encoded as calldata, which has integers only, so fractional numbers
+--- (`temperature`, ranking scores in the trace) are left out; the log line
+--- above the error keeps them. An integral float (`1.0`) becomes a Lua integer,
+--- because the error is decoded strictly and refuses any float form; one too big
+--- for an integer is left out
+local function without_non_integers(value)
+	if type(value) == "number" then
+		if value ~= value or value == math.huge or value == -math.huge or value % 1 ~= 0 then
+			return nil
+		end
+		return math.tointeger(value)
+	end
+	if type(value) ~= "table" then
+		return value
+	end
+	local res = {}
+	for k, v in pairs(value) do
+		res[k] = without_non_integers(v)
+	end
+	return res
+end
+
 local function dispatch_prompt(ctx, mapped_prompt, remaining_gen)
 	---@cast mapped_prompt MappedPrompt
 
@@ -554,8 +577,8 @@ local function dispatch_prompt(ctx, mapped_prompt, remaining_gen)
 		causes = { "NO_PROVIDER_FOR_PROMPT" },
 		fatal = true,
 		ctx = {
-			prompt = mapped_prompt.prompt,
-			trace = step.result.trace,
+			prompt = without_non_integers(mapped_prompt.prompt),
+			trace = without_non_integers(step.result.trace),
 		},
 	}
 end

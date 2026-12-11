@@ -34,7 +34,7 @@ async fn signing_post_with_server() {
             host_data: genvm_modules_interfaces::HostData {
                 node_address: "test_address".to_string(),
                 tx_id: "test_tx_id".to_string(),
-                rest: serde_json::Map::new(),
+                rest: Default::default(),
             },
             gas_data: std::collections::BTreeMap::new(),
             initial_time_units_allocation: 0,
