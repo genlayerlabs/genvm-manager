@@ -1,4 +1,4 @@
-FROM debian:12.10
+FROM debian:13.7
 
 ENV PATH="/extra_path:${PATH}"
 ENV DEBIAN_FRONTEND=noninteractive
@@ -16,17 +16,17 @@ RUN \
     apt-get install -y --no-install-recommends \
         unzip \
         curl \
+        tini \
         gnupg \
         ca-certificates \
         fonts-liberation \
-        libappindicator3-1 \
-        libasound2 \
-        libatk-bridge2.0-0 \
-        libatk1.0-0 \
-        libcups2 \
+        libasound2t64 \
+        libatk-bridge2.0-0t64 \
+        libatk1.0-0t64 \
+        libcups2t64 \
         libdbus-1-3 \
         libdrm2 \
-        libgtk-3-0 \
+        libgtk-3-0t64 \
         libnspr4 \
         libnss3 \
         libx11-xcb1 \
@@ -36,7 +36,7 @@ RUN \
         xdg-utils \
         chromium \
         chromium-sandbox ; \
-    curl -fsSL https://deb.nodesource.com/setup_20.x | bash - ; \
+    curl -fsSL https://deb.nodesource.com/setup_24.x | bash - ; \
     apt-get install -y nodejs ; \
     apt-get clean ; \
     rm -rf /var/lib/apt/lists/* ; \
@@ -49,20 +49,7 @@ HEALTHCHECK \
     --start-period=10s \
     CMD curl -sf 'http://localhost:'"${PORT:-4444}"'/healthcheck?mode=text&url=https%3A%2F%2Ftest-server.genlayer.com%2Fstatic%2Fgenvm%2Fhello.html' || exit 1
 
-ENV TINI_VERSION=v0.19.0
-RUN \
-    set -ex && \
-    ARCH=$(dpkg --print-architecture) && \
-    if [ "$ARCH" = "amd64" ]; then \
-        TINI_ARCH="tini-amd64"; \
-    elif [ "$ARCH" = "arm64" ]; then \
-        TINI_ARCH="tini-arm64"; \
-    else \
-        TINI_ARCH="tini"; \
-    fi && \
-    curl -fsSL -o /tini https://github.com/krallin/tini/releases/download/${TINI_VERSION}/${TINI_ARCH} && \
-    chmod +x /tini
-ENTRYPOINT ["/tini", "--"]
+ENTRYPOINT ["/usr/bin/tini", "--"]
 
 COPY ./src /src
 

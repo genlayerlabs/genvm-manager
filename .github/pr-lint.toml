@@ -1,0 +1,9 @@
+# Same commit policy as the `check-commit-message` hook in flake.nix
+[commit]
+gitmoji = "allow"
+gitmoji-max = 5
+gitmoji-position = "end"
+
+[body]
+delivery-context = true
+title-case-headings = true

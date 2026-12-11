@@ -1,0 +1,69 @@
+name: branch / open linked executor PRs
+
+# When a manager PR is opened (or updated) against a dev branch, open the matching
+# executor PR(s) in the genvm-executor repo. The manager release line is independent
+# of the executor lines it ships, so one manager PR fans out over EVERY active
+# executor line (.genvm-monorepo-root): for each, `pr/<line>/<feature>` -> <line>-dev.
+# Each is listed on the manager PR as an `executor: <url>` line. The executor work
+# lives on line-namespaced mirror branches the developer pushed via
+# `genvm-tool git create-branches`. See `support/ci/run.sh tool open-executor-prs`.
+#
+# It follows every `pull_request` run of `GenVM full`, which covers the PR events
+# against a dev branch: executor mirror branches are often pushed after the manager
+# PR is opened, so the initial run finds nothing to link. A retarget onto a dev
+# branch alone does not run it; the next push, or *Provision executor PRs* on the
+# action panel, does. The script is idempotent — it reuses any existing executor PR
+# and upserts the same marked comment — so re-running per event just fills in the
+# links as the branches appear.
+#
+# `workflow_run` runs the default branch's trusted code with a manager-scoped write
+# token for the comment, and its ref is admitted by the executor-prs environment,
+# whose GENVM_EXECUTOR_PR_TOKEN opens the cross-repo executor PR — the default
+# GITHUB_TOKEN cannot write to another repo. GitHub blocks pull_request_target on
+# public repositories by default. A fork PR lists no pull request here, so it is
+# skipped.
+
+on:
+  workflow_run:
+    workflows: ['GenVM full']
+    types: [requested]
+
+# Serialize per PR so overlapping pushes don't race on creating the executor PR or
+# upserting the comment; don't cancel in-flight runs — each one is a cheap, safe
+# reconcile and the last state should reflect the latest head.
+concurrency:
+  group: executor-prs-${{ github.event.workflow_run.pull_requests[0].number || github.run_id }}
+  cancel-in-progress: false
+
+permissions:
+  # Explicit, though this job only ever checks out the default branch: a
+  # `permissions` block sets every unlisted scope to `none`, so the checkout works
+  # today only because the repo is public. Naming it keeps that from being
+  # load-bearing.
+  contents: read
+  pull-requests: write
+  issues: write
+
+defaults:
+  run:
+    shell: bash -exo pipefail {0}
+
+jobs:
+  open:
+    if: >-
+      github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && github.event.workflow_run.pull_requests[0].number
+    environment: executor-prs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Open and link executor PR(s)
+        env:
+          MANAGER_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXECUTOR_TOKEN: ${{ secrets.GENVM_EXECUTOR_PR_TOKEN }}
+          MANAGER_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          HEAD_REF: ${{ github.event.workflow_run.head_branch }}
+        run: ./support/ci/run.sh tool open-executor-prs

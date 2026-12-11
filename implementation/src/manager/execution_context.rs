@@ -15,21 +15,20 @@ pub struct WebSubContext {
     pub scripting: crate::scripting::CtxPart,
 }
 
-impl ExecutionContext {
-    pub fn collect_metrics(&self) -> serde_json::Value {
-        let llm = self
-            .llm
-            .as_ref()
-            .map(|ctx| serde_json::to_value(&*ctx.module.metrics).unwrap_or_default());
-        let web = self
-            .web
-            .as_ref()
-            .map(|ctx| serde_json::to_value(&*ctx.scripting.metrics).unwrap_or_default());
-        serde_json::json!({
-            "llm": llm,
-            "web": web,
-        })
-    }
+/// `llm` and `web` are null for a module the run did not use
+pub fn collect_module_metrics(
+    ctx: Option<&ExecutionContext>,
+) -> serde_json::Map<String, serde_json::Value> {
+    let llm = ctx
+        .and_then(|x| x.llm.as_ref())
+        .map(|ctx| serde_json::to_value(&*ctx.module.metrics).unwrap_or_default());
+    let web = ctx
+        .and_then(|x| x.web.as_ref())
+        .map(|ctx| serde_json::to_value(&*ctx.scripting.metrics).unwrap_or_default());
+    serde_json::Map::from_iter([
+        ("llm".to_owned(), llm.unwrap_or_default()),
+        ("web".to_owned(), web.unwrap_or_default()),
+    ])
 }
 
 impl crate::common::WithGenVMId for ExecutionContext {

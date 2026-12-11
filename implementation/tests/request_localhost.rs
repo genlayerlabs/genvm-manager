@@ -1,3 +1,5 @@
+// genvm-tool-test-tags: feature-web-request, needs-web
+
 use genvm_common::*;
 use genvm_modules::common;
 use genvm_modules::scripting::{self, send_request_get_lua_compatible_response_bytes, Metrics};
@@ -10,6 +12,7 @@ async fn serve_once(body: &'static [u8]) -> std::net::SocketAddr {
 
     tokio::spawn(async move {
         let (mut client, _) = server.accept().await.unwrap();
+        common::tests::read_request_head(&mut client).await;
         let response = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n",
             body.len()
@@ -29,6 +32,7 @@ async fn serve_redirect(location: &'static str) -> std::net::SocketAddr {
 
     tokio::spawn(async move {
         let (mut client, _) = server.accept().await.unwrap();
+        common::tests::read_request_head(&mut client).await;
         let response =
             format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n");
         client.write_all(response.as_bytes()).await.unwrap();
@@ -174,4 +178,35 @@ async fn test_redirect_to_private_ip_is_rejected() {
         module_err.causes
     );
     assert!(!module_err.fatal, "ADDRESS_FORBIDDEN must be non-fatal");
+}
+
+#[tokio::test]
+async fn test_byte_metrics_count_request_and_response_bodies() {
+    common::tests::setup();
+
+    let body = b"hello bytes";
+    let addr = serve_once(body).await;
+
+    let client = common::create_client_unfiltered().unwrap();
+    let url = format!("http://localhost.direct:{}/", addr.port());
+    let metrics = sync::DArc::new(Metrics::default());
+
+    let payload = b"0123456789".to_vec();
+    let request = client.post(&url).body(payload.clone());
+
+    let res =
+        send_request_get_lua_compatible_response_bytes(&metrics, &url, request, true, usize::MAX)
+            .await
+            .unwrap();
+
+    assert_eq!(res.body, body);
+    assert_eq!(metrics.tx_bytes.get(), payload.len() as u64);
+    assert_eq!(metrics.rx_bytes.get(), body.len() as u64);
+
+    let genlayer_calldata::Value::Map(encoded) = genlayer_calldata::to_value(&*metrics) else {
+        panic!("metrics must encode as a map");
+    };
+    let count = |n: usize| genlayer_calldata::Value::Number((n as u64).into());
+    assert_eq!(encoded.get("tx_bytes"), Some(&count(payload.len())));
+    assert_eq!(encoded.get("rx_bytes"), Some(&count(body.len())));
 }
