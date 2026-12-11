@@ -180,6 +180,20 @@ fn build_config_with_templates(
     script_meta: serde_json::Value,
     prompt_templates: config::PromptTemplates,
 ) -> (sync::DArc<config::Config>, Providers) {
+    build_config_with_script(
+        backends,
+        script_meta,
+        prompt_templates,
+        "../install/config/genvm-llm-default.lua",
+    )
+}
+
+fn build_config_with_script(
+    backends: &[BackendSpec],
+    script_meta: serde_json::Value,
+    prompt_templates: config::PromptTemplates,
+    lua_script_path: &str,
+) -> (sync::DArc<config::Config>, Providers) {
     let mut cfg_backends = BTreeMap::new();
     let mut provider_map = BTreeMap::new();
 
@@ -227,7 +241,7 @@ fn build_config_with_templates(
         },
         mod_base: common::ModuleBaseConfig {
             vm_count: 1,
-            lua_script_path: "../install/config/genvm-llm-default.lua".to_string(),
+            lua_script_path: lua_script_path.to_string(),
             bind_address: None,
             lua_path: extra_path,
             signer_url: Arc::from(""),
@@ -652,6 +666,139 @@ async fn greybox_without_a_usable_chain_entry_fails() {
         "unexpected error: {error:#}"
     );
     assert!(hits.lock().unwrap().is_empty());
+}
+
+// The `NO_PROVIDER_FOR_PROMPT` error is encoded as calldata, which has no
+// floats: its details drop fractional numbers (temperature, ranking scores)
+// and keep everything else, and it stays a fatal, correctly classified error.
+#[tokio::test]
+async fn no_provider_error_details_are_calldata_safe() {
+    common::tests::setup();
+    let hits = Arc::new(Mutex::new(Vec::new()));
+    let text_only = spawn_fake("text_only", vec![200], hits.clone());
+
+    let (config, providers) = build_config_from(
+        &[BackendSpec::new(&text_only, 0)
+            .model_meta(serde_json::json!({ "greybox": { "text": 1 } }))],
+        serde_json::Value::Null,
+    );
+    let error = run_payload(
+        &config,
+        providers,
+        image_payload(),
+        None,
+        primitive_types::U256::zero(),
+    )
+    .await
+    .unwrap_err();
+    let error = scripting::try_unwrap_any_err(error).expect("a module error");
+
+    assert_eq!(error.causes, vec!["NO_PROVIDER_FOR_PROMPT".to_owned()]);
+    assert!(error.fatal);
+
+    use genvm_modules_interfaces::GenericValue as G;
+    let G::Map(prompt) = error.ctx.get("prompt").expect("prompt detail") else {
+        panic!("{:?}", error.ctx);
+    };
+    assert!(
+        !prompt.is_empty(),
+        "the non-fractional details stay: {prompt:?}"
+    );
+    assert!(!prompt.contains_key("temperature"), "{prompt:?}");
+    // encoding must not panic
+    let _ = genlayer_calldata::to_value(&G::Map(error.ctx.clone()));
+}
+
+/// A private directory created exclusively (creation fails if the name exists)
+/// and removed when dropped, also when the test panics.
+struct ScratchDir(std::path::PathBuf);
+
+impl ScratchDir {
+    fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        loop {
+            let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos());
+            let dir =
+                std::env::temp_dir().join(format!("gvm406-{}-{n}-{nanos}", std::process::id()));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return Self(dir),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("cannot create {dir:?}: {e}"),
+            }
+        }
+    }
+}
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+// Lua floats with an integral value reach the same error: they must become
+// integers (the error is decoded strictly, float form is refused), a float too
+// big for an integer is left out, and the error keeps its classification.
+#[tokio::test]
+async fn no_provider_error_survives_integral_lua_floats() {
+    common::tests::setup();
+
+    let anchor = "local function dispatch_prompt(ctx, mapped_prompt, remaining_gen)\n\t---@cast mapped_prompt MappedPrompt\n";
+    let stock = std::fs::read_to_string("../install/config/genvm-llm-default.lua").unwrap();
+    assert!(
+        stock.contains(anchor),
+        "the dispatch entry moved; update this test"
+    );
+    let patched = stock.replacen(
+        anchor,
+        &format!(
+            "{anchor}\tmapped_prompt.prompt.temperature = 1.0\n\tmapped_prompt.prompt.huge = 2.0 ^ 70\n"
+        ),
+        1,
+    );
+    let scratch = ScratchDir::new();
+    let script = scratch.0.join("genvm-llm-default.lua");
+    std::fs::write(&script, patched).unwrap();
+
+    let hits = Arc::new(Mutex::new(Vec::new()));
+    let text_only = spawn_fake("text_only", vec![200], hits.clone());
+    let (config, providers) = build_config_with_script(
+        &[BackendSpec::new(&text_only, 0)
+            .model_meta(serde_json::json!({ "greybox": { "text": 1 } }))],
+        serde_json::Value::Null,
+        config::PromptTemplates {
+            eq_comparative: serde_json::Value::Null,
+            eq_non_comparative_leader: serde_json::Value::Null,
+            eq_non_comparative_validator: serde_json::Value::Null,
+        },
+        script.to_str().unwrap(),
+    );
+    let error = run_payload(
+        &config,
+        providers,
+        image_payload(),
+        None,
+        primitive_types::U256::zero(),
+    )
+    .await
+    .unwrap_err();
+
+    let error = scripting::try_unwrap_any_err(error).expect("a module error, not a decode error");
+    assert_eq!(error.causes, vec!["NO_PROVIDER_FOR_PROMPT".to_owned()]);
+    assert!(error.fatal);
+
+    use genvm_modules_interfaces::GenericValue as G;
+    let G::Map(prompt) = error.ctx.get("prompt").expect("prompt detail") else {
+        panic!("{:?}", error.ctx);
+    };
+    assert!(
+        matches!(prompt.get("temperature"), Some(G::Number(n)) if *n == num_bigint::BigInt::from(1)),
+        "{prompt:?}"
+    );
+    assert!(!prompt.contains_key("huge"), "{prompt:?}");
+    let _ = genlayer_calldata::to_value(&G::Map(error.ctx.clone()));
 }
 
 #[tokio::test]

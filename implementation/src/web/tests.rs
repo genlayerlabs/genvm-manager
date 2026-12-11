@@ -505,7 +505,7 @@ async fn render_remote_page_name_not_resolved_is_not_fatal() {
     assert!(
         matches!(
             err.ctx.get("status"),
-            Some(genvm_modules_interfaces::GenericValue::Number(s)) if *s == 502.0
+            Some(genvm_modules_interfaces::GenericValue::Number(s)) if *s == num_bigint::BigInt::from(502)
         ),
         "expected the reported page status in ctx: {:?}",
         err.ctx
@@ -542,7 +542,7 @@ async fn render_remote_page_navigation_timeout_is_not_fatal() {
     assert!(
         matches!(
             err.ctx.get("status"),
-            Some(genvm_modules_interfaces::GenericValue::Number(s)) if *s == 408.0
+            Some(genvm_modules_interfaces::GenericValue::Number(s)) if *s == num_bigint::BigInt::from(408)
         ),
         "expected the reported page status in ctx: {:?}",
         err.ctx
@@ -952,7 +952,7 @@ async fn render_oversized_page_error_keeps_its_status() {
     assert!(
         matches!(
             err.ctx.get("status"),
-            Some(genvm_modules_interfaces::GenericValue::Number(s)) if *s == 408.0
+            Some(genvm_modules_interfaces::GenericValue::Number(s)) if *s == num_bigint::BigInt::from(408)
         ),
         "{err:?}"
     );
