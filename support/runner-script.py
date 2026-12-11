@@ -566,7 +566,7 @@ def run_mirror_to_gcs(args):
 			)
 			continue
 
-		upload_url_api = f'https://storage.googleapis.com/upload/storage/v1/b/{urllib.parse.quote(args.bucket, safe="")}/o?uploadType=media&name={urllib.parse.quote_plus(upload_object)}'
+		upload_url_api = f'https://storage.googleapis.com/upload/storage/v1/b/{urllib.parse.quote(args.bucket, safe="")}/o?uploadType=media&predefinedAcl=publicRead&name={urllib.parse.quote_plus(upload_object)}'
 
 		try:
 			print(f'info: downloading {name} from {original_url}')

@@ -2,13 +2,15 @@
   "$schema": "../../docs/schemas/genvm-chainforks.json",
   "forks": {
     "genvm/executor/v0.2": {},
-    "genvm/executor/v0.4": {}
+    "genvm/executor/v0.4": {},
+    "genvm/executor/v0.5": {}
   },
   "networks": {
     "dev": {
       "forks": {
         "genvm/executor/v0.2": "always",
-        "genvm/executor/v0.4": "always"
+        "genvm/executor/v0.4": "always",
+        "genvm/executor/v0.5": "always"
       }
     }
   }

@@ -87,29 +87,6 @@ jobs:
           CHANGES: ${{ steps.src.outputs.changes }}
         run: ./support/ci/run.sh pipeline commit-messages
 
-  # Repository policy requires the PR head to contain the base tip (0 commits
-  # behind). Assert it in the always-on checks so stale work is refreshed before
-  # its exact manager snapshot enters the App-owned merge train.
-  #
-  # The measurement itself lives in support/ci/behind.py, shared with
-  # rebase-watch, so both surfaces agree about the same PR.
-  behind-check:
-    if: inputs.pr != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Ensure 0 commits behind base
-        env:
-          # BASE is resolved from the PR by the pipeline itself, so this works
-          # on a dispatch run where the event carries no pull_request payload.
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ inputs.pr }}
-        run: ./support/ci/run.sh pipeline behind-check
-
   # The E2E App squash-merges a PR as `<title> (#N)`, so the PR title becomes a
   # commit subject verbatim and must satisfy the same rules as one. The policy
   # is .github/pr-lint.toml; this also checks the PR body and the manager

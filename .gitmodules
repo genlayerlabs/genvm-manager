@@ -10,3 +10,7 @@
 	path = libs/unhardcoded-engine
 	url = ../unhardcoded-engine
 	branch = main
+[submodule "executors/v0.5.x"]
+	path = executors/v0.5.x
+	url = ../genvm-executor
+	branch = v0.5.x
