@@ -173,6 +173,8 @@ jobs:
             git push "git@github.com:${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
           rm -f "$key"
 
+      # Releases are immutable once published, so assets go onto a draft first;
+      # the action would publish a prerelease before uploading
       - name: Create Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
@@ -182,8 +184,15 @@ jobs:
           name: Release ${{ needs.build-and-test.outputs.tag }}
           tag_name: ${{ needs.build-and-test.outputs.tag }}
           body_path: artifacts/notes/${{ needs.build-and-test.outputs.notes_file }}
-          draft: false
+          draft: true
           prerelease: ${{ contains(needs.build-and-test.outputs.tag, '-') }}
+
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build-and-test.outputs.tag }}
+        run: gh release edit "$TAG" --draft=false
 
   docs-dispatch:
     needs: [build-and-test, release-publish]

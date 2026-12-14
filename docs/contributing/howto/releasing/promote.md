@@ -40,6 +40,9 @@ repository admin sets them up under *Settings → Environments*:
 2. A tag ruleset on `refs/tags/v*` blocks creation, update and deletion for
    everyone but deploy keys, so only the publish job tags a release
 3. No repository-level copy of these secrets remains
+4. *Settings → General → Releases → Enable release immutability* is on. Any
+   workflow can ask for `contents: write`, so without it a branch's edited
+   workflow could replace the assets of a published release
 
 | Environment | Secret | Deployment refs | Workflows |
 |---|---|---|---|
