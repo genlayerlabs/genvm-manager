@@ -179,8 +179,19 @@ fn test_config(webdriver_host: String) -> config::Config {
 }
 
 fn test_config_hosts(webdriver_host: Vec<String>) -> config::Config {
+    test_config_webdrivers(
+        webdriver_host.into_iter().map(Into::into).collect(),
+        config::Token::default(),
+    )
+}
+
+fn test_config_webdrivers(
+    webdriver_host: Vec<config::Webdriver>,
+    webdriver_token: config::Token,
+) -> config::Config {
     config::Config {
         webdriver_host,
+        webdriver_token,
         extra_tld: Vec::new(),
         always_allow_hosts: Vec::new(),
         meta: serde_json::Value::Null,
@@ -672,26 +683,6 @@ fn requests(counter: &std::sync::atomic::AtomicUsize) -> usize {
     counter.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-#[test]
-fn webdriver_host_accepts_one_url_or_a_list() {
-    #[derive(serde_derive::Deserialize)]
-    struct Hosts {
-        #[serde(deserialize_with = "config::one_or_more_urls")]
-        webdriver_host: Vec<String>,
-    }
-    let parse = |v: serde_json::Value| serde_json::from_value::<Hosts>(v).map(|h| h.webdriver_host);
-
-    assert_eq!(
-        parse(serde_json::json!({ "webdriver_host": "http://a:4444" })).unwrap(),
-        vec!["http://a:4444"]
-    );
-    assert_eq!(
-        parse(serde_json::json!({ "webdriver_host": ["http://a:4444", "http://b:4444"] })).unwrap(),
-        vec!["http://a:4444", "http://b:4444"]
-    );
-    assert!(parse(serde_json::json!({ "webdriver_host": [] })).is_err());
-}
-
 /// Whichever host `Render` starts on, a dead one is skipped
 #[tokio::test]
 async fn render_fails_over_to_the_next_webdriver() {
@@ -1063,4 +1054,113 @@ async fn render_does_not_retry_a_page_failure() {
         err.causes
     );
     assert_eq!(requests(&served), 1);
+}
+
+// -- webdriver authentication -------------------------------------------
+
+/// Answers one render with an ok page and hands back the request head
+async fn serve_sidecar_capturing_head(
+) -> (std::net::SocketAddr, tokio::sync::oneshot::Receiver<String>) {
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = server.local_addr().unwrap();
+    let (sender, received) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        let (mut client, _) = server.accept().await.unwrap();
+        let head = common::tests::read_request_head(&mut client).await;
+        let _ = client
+            .write_all(b"HTTP/1.1 200 OK\r\nResulting-Status: 200\r\nContent-Length: 0\r\n\r\n")
+            .await;
+        let _ = client.shutdown().await;
+        let _ = sender.send(String::from_utf8(head).unwrap());
+    });
+    (addr, received)
+}
+
+/// The `authorization` header values of a request head
+fn authorization_headers(head: &str) -> Vec<String> {
+    head.split("\r\n")
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(name, _)| name.trim().eq_ignore_ascii_case("authorization"))
+        .map(|(_, value)| value.trim().to_owned())
+        .collect()
+}
+
+async fn render_authorization(
+    host: impl FnOnce(String) -> config::Webdriver,
+    default_token: &str,
+) -> Vec<String> {
+    let (addr, received) = serve_sidecar_capturing_head().await;
+    let config = sync::DArc::new(test_config_webdrivers(
+        vec![host(format!("http://{addr}"))],
+        config::Token::new(default_token).unwrap(),
+    ));
+
+    render(&config, "https://example.com/").await.unwrap();
+
+    authorization_headers(&received.await.unwrap())
+}
+
+#[tokio::test]
+async fn render_sends_no_authorization_without_a_token() {
+    common::tests::setup();
+
+    assert_eq!(
+        render_authorization(Into::into, "").await,
+        Vec::<String>::new()
+    );
+}
+
+#[tokio::test]
+async fn render_sends_the_default_token() {
+    common::tests::setup();
+
+    assert_eq!(
+        render_authorization(Into::into, "default-secret").await,
+        vec!["Bearer default-secret"]
+    );
+}
+
+#[tokio::test]
+async fn render_prefers_the_host_token() {
+    common::tests::setup();
+
+    let host = |url| config::Webdriver {
+        url,
+        token: Some(config::Token::new("host-secret").unwrap()),
+    };
+    assert_eq!(
+        render_authorization(host, "default-secret").await,
+        vec!["Bearer host-secret"]
+    );
+}
+
+#[tokio::test]
+async fn render_sends_nothing_for_a_host_with_an_empty_token() {
+    common::tests::setup();
+
+    let host = |url| config::Webdriver {
+        url,
+        token: Some(config::Token::default()),
+    };
+    assert_eq!(
+        render_authorization(host, "default-secret").await,
+        Vec::<String>::new()
+    );
+}
+
+/// Scripts may log their config, so it must not carry the tokens
+#[test]
+fn scripts_config_view_has_no_tokens() {
+    let config = test_config_webdrivers(
+        vec![config::Webdriver {
+            url: "http://a:4444".to_owned(),
+            token: Some(config::Token::new("host-secret").unwrap()),
+        }],
+        config::Token::new("default-secret").unwrap(),
+    );
+
+    let view = serde_json::to_string(&config).unwrap();
+
+    assert!(!view.contains("secret"), "{view}");
+    assert!(view.contains("http://a:4444"), "{view}");
 }

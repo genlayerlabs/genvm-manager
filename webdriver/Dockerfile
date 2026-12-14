@@ -47,7 +47,7 @@ HEALTHCHECK \
     --timeout=10s \
     --retries=10 \
     --start-period=10s \
-    CMD curl -sf 'http://localhost:'"${PORT:-4444}"'/healthcheck?mode=text&url=https%3A%2F%2Ftest-server.genlayer.com%2Fstatic%2Fgenvm%2Fhello.html' || exit 1
+    CMD curl -sfG 'http://localhost:'"${PORT:-4444}"'/healthcheck' --data-urlencode mode=text --data-urlencode "url=${GVM_WEBDRIVER_HEALTHCHECK_URL:-https://test-server.genlayer.com/static/genvm/hello.html}" || exit 1
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
 
