@@ -16,9 +16,14 @@ local M = {}
 
 local lib = require("lib-genvm")
 
+---@class Webdriver
+---@field url string
+---@field headers table<string, string> carries the sidecar's credentials, never log it
+
 ---@class WEB
 ---@field allowed_tld { [string]: boolean }
 ---@field config table
+---@field webdrivers Webdriver[]
 ---@field get_webdriver_session fun(ctx): string
 
 ---@type WEB

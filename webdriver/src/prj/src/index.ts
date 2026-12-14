@@ -3,6 +3,7 @@ import http from 'http';
 import { Command } from 'commander';
 
 import * as logger from './logging.ts';
+import { Auth } from './auth.ts';
 import * as chromeBrowser from './browser/chrome.ts';
 import { isBrowserFailure } from './browser/index.ts';
 import { abortable, disconnectSignal } from './cancellation.ts';
@@ -312,9 +313,21 @@ async function handleHealthcheck(
 	}
 }
 
+let auth: Auth;
+try {
+	auth = Auth.fromEnv();
+} catch (e) {
+	logger.log('error', 'auth setup failed', { error: (e as Error).message });
+	process.exit(1);
+}
+
 const server = http.createServer(async (req, res) => {
 	const parsedUrl = new URL(req.url || '/', 'http://localhost');
 	const pathname = parsedUrl.pathname;
+
+	if (await auth.handle(req, res, parsedUrl)) {
+		return;
+	}
 
 	if (pathname === '/render') {
 		await handleRenderRequest(parsedUrl, req, res);

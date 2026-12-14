@@ -15,10 +15,11 @@ fn default_false() -> bool {
 }
 
 /// NOTE: when changing fields, also update request in modules/install/lib/genvm-lua/lib-genvm.lua
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Request {
     pub method: web_iface::RequestMethod,
     pub url: url::Url,
+    #[serde(serialize_with = "serialize_redacted_headers")]
     pub headers: BTreeMap<String, bytes::Bytes>,
 
     #[serde(default)]
@@ -46,6 +47,61 @@ pub struct Request {
     /// format.
     #[serde(skip)]
     pub headers_normalized: bool,
+}
+
+const REDACTED_HEADERS: &[&str] = &["authorization", "proxy-authorization"];
+
+fn is_redacted(name: &str) -> bool {
+    REDACTED_HEADERS.contains(&name.to_lowercase().trim())
+}
+
+/// Serialization is only for logs, which must not carry credentials
+fn serialize_redacted_headers<S: serde::Serializer>(
+    headers: &BTreeMap<String, bytes::Bytes>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeMap as _;
+
+    let mut map = serializer.serialize_map(Some(headers.len()))?;
+    for (k, v) in headers {
+        if is_redacted(k) {
+            map.serialize_entry(k, "<redacted>")?;
+        } else {
+            map.serialize_entry(k, v)?;
+        }
+    }
+    map.end()
+}
+
+struct RedactedHeaders<'a>(&'a BTreeMap<String, bytes::Bytes>);
+
+impl std::fmt::Debug for RedactedHeaders<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_map()
+            .entries(self.0.iter().map(|(k, v)| {
+                let v: &dyn std::fmt::Debug = if is_redacted(k) { &"<redacted>" } else { v };
+                (k, v)
+            }))
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for Request {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Request")
+            .field("method", &self.method)
+            .field("url", &self.url)
+            .field("headers", &RedactedHeaders(&self.headers))
+            .field("response_body_max_size", &self.response_body_max_size)
+            .field("body", &self.body)
+            .field("sign", &self.sign)
+            .field("json", &self.json)
+            .field("error_on_status", &self.error_on_status)
+            .field("timeout", &self.timeout)
+            .field("unfiltered", &self.unfiltered)
+            .field("headers_normalized", &self.headers_normalized)
+            .finish()
+    }
 }
 
 const DROP_HEADERS: &[&str] = &[
@@ -108,11 +164,11 @@ impl Request {
                 .try_into()
                 .map_user_error_module(ErrorKind::DESERIALIZING.to_string(), true)?;
             let data: &[u8] = v.as_ref();
-            headers.insert(
-                name,
-                data.try_into()
-                    .map_user_error_module("invalid header value", true)?,
-            );
+            let mut value: reqwest::header::HeaderValue = data
+                .try_into()
+                .map_user_error_module("invalid header value", true)?;
+            value.set_sensitive(is_redacted(name.as_str()));
+            headers.insert(name, value);
         }
 
         let request = client.request(method, self.url.clone()).headers(headers);
@@ -127,5 +183,33 @@ impl Request {
         } else {
             request
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn logged_request_has_no_credentials() {
+        let request: super::Request = serde_json::from_value(serde_json::json!({
+            "method": "GET",
+            "url": "http://sidecar/render",
+            "headers": {
+                "Authorization": b"Bearer a-secret".to_vec(),
+                "proxy-authorization": b"Basic b-secret".to_vec(),
+                "accept": b"text/plain".to_vec(),
+            },
+        }))
+        .unwrap();
+
+        // a non-redacted value serializes as a byte array, so check the values, not the text
+        let serialized = serde_json::to_value(&request).unwrap();
+        let headers = &serialized["headers"];
+        assert_eq!(headers["Authorization"], "<redacted>", "{serialized}");
+        assert_eq!(headers["proxy-authorization"], "<redacted>", "{serialized}");
+        assert!(headers["accept"].is_array(), "{serialized}");
+
+        let debug = format!("{request:?}");
+        assert!(!debug.contains("secret"), "{debug}");
+        assert!(debug.contains("accept"), "{debug}");
     }
 }
