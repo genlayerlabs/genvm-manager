@@ -239,18 +239,31 @@
         "properties": {
           "webdriver_host": {
             "oneOf": [
-              { "type": "string", "format": "uri" },
+              { "$ref": "#/definitions/webdriver-host" },
               {
                 "type": "array",
-                "items": { "type": "string", "format": "uri" },
+                "items": { "$ref": "#/definitions/webdriver-host" },
                 "minItems": 1
               }
             ],
-            "description": "uri of webdriver to connect to, or a list of them; a render that fails on the sidecar is retried once on the next one",
+            "description": "webdriver to connect to, or a list of them; a render that fails on the sidecar is retried once on the next one",
             "examples": [
               "http://127.0.0.1:4444",
-              ["http://webdriver-1:4444", "http://webdriver-2:4444"]
+              ["http://webdriver-1:4444", "http://webdriver-2:4444"],
+              [
+                "http://127.0.0.1:4444",
+                {
+                  "url": "https://webdriver.example.org",
+                  "token": "${ENV[FRIEND_WEBDRIVER_TOKEN]}"
+                }
+              ]
             ]
+          },
+          "webdriver_token": {
+            "type": "string",
+            "default": "",
+            "description": "sent as `Authorization: Bearer <token>` to every webdriver without its own `token`; empty sends nothing",
+            "examples": ["${ENV[GENVM_WEBDRIVER_TOKEN]}"]
           },
           "extra_tld": {
             "type": "array",
@@ -275,6 +288,23 @@
     ]
   },
   "definitions": {
+    "webdriver-host": {
+      "oneOf": [
+        { "type": "string", "format": "uri" },
+        {
+          "type": "object",
+          "properties": {
+            "url": { "type": "string", "format": "uri" },
+            "token": {
+              "type": "string",
+              "description": "overrides `webdriver_token` for this webdriver; empty sends nothing"
+            }
+          },
+          "required": ["url"],
+          "additionalProperties": false
+        }
+      ]
+    },
     "timeout": {
       "oneOf": [
         { "type": "number", "description": "timeout in seconds" },

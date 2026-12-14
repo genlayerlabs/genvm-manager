@@ -58,15 +58,15 @@ function Render(ctx, payload)
 	local function render_on(host)
 		return pcall(lib.rs.request, ctx, {
 			method = "GET",
-			url = host .. "/render" .. url_params,
-			headers = {},
+			url = host.url .. "/render" .. url_params,
+			headers = host.headers,
 			error_on_status = true,
 			response_body_max_size = payload.size_limit,
 			unfiltered = true,
 		})
 	end
 
-	local hosts = web.rs.config.webdriver_host
+	local hosts = web.rs.webdrivers
 	local first = math.floor(lib.rs.random_float() * #hosts) + 1
 	local success, result = render_on(hosts[first])
 
@@ -77,8 +77,8 @@ function Render(ctx, payload)
 			level = "warning",
 			audience = "operator",
 			message = "webdriver failed, retrying on the next one",
-			host = hosts[first],
-			next_host = next_host,
+			host = hosts[first].url,
+			next_host = next_host.url,
 			error = failure,
 		}
 		success, result = render_on(next_host)

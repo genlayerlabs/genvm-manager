@@ -23,6 +23,19 @@ pub fn create_global(vm: &mlua::Lua, config: &config::Config) -> anyhow::Result<
         vm.to_value_with(config, scripting::DEFAULT_LUA_SER_OPTIONS)?,
     )?;
 
+    let webdrivers = vm.create_table()?;
+    for host in &config.webdriver_host {
+        let headers = vm.create_table()?;
+        if let Some(token) = host.token(&config.webdriver_token) {
+            headers.set("Authorization", format!("Bearer {token}"))?;
+        }
+        let entry = vm.create_table()?;
+        entry.set("url", host.url.as_str())?;
+        entry.set("headers", headers)?;
+        webdrivers.push(entry)?;
+    }
+    web.set("webdrivers", webdrivers)?;
+
     let tld = vm.create_table_from(domains::DOMAINS.iter().map(|k| (*k, true)))?;
     for k in &config.extra_tld {
         tld.set(&**k, true)?;
