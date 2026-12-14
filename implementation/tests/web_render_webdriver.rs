@@ -82,13 +82,17 @@ async fn create_web_vm(webdriver_host: String) -> scripting::UserVM<(), (), Test
         &conf.clone(),
         move |vm: mlua::Lua| async move {
             // Stand in for `web::ctx::create_global`: only the fields the script
-            // touches (`config.webdriver_host`, `config.always_allow_hosts`,
-            // `allowed_tld`) are populated.
+            // touches (`webdrivers`, `config.always_allow_hosts`, `allowed_tld`)
+            // are populated.
             let web = vm.create_table()?;
             let config = vm.create_table()?;
-            config.set("webdriver_host", vec![webdriver_host])?;
             config.set("always_allow_hosts", vm.create_table()?)?;
             web.set("config", config)?;
+
+            let webdriver = vm.create_table()?;
+            webdriver.set("url", webdriver_host)?;
+            webdriver.set("headers", vm.create_table()?)?;
+            web.set("webdrivers", vec![webdriver])?;
 
             let tld = vm.create_table()?;
             tld.set("com", true)?;
