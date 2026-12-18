@@ -86,9 +86,7 @@ def fetch_pr_refs(base_ref: str, pr_number: str) -> tuple[str, str]:
 		f'+refs/pull/{pr_number}/head:{HEAD_REF}',
 	)
 	head = git('rev-parse', HEAD_REF)
-	# The repo requires PR branches to be 0 commits behind, so this is normally
-	# the base tip; taking the merge base anyway keeps the range honest if that
-	# gate is ever relaxed.
+	# A PR branch may be behind its base, so the range starts at the merge base
 	merge_base = git('merge-base', BASE_REF, HEAD_REF)
 	return merge_base, head
 

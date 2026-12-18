@@ -135,7 +135,7 @@ class PrBranches(ci_lib.Tool):
 		gh_common.add_args(
 			sub.add_parser(
 				'check',
-				help='fail unless every repo is rebased and every executor pinned commit is landable',
+				help='fail unless every executor line is rebased and its pinned commit is landable',
 			)
 		)
 
@@ -191,8 +191,8 @@ class PrBranches(ci_lib.Tool):
 		gitlinks onto executor branches. This checks that projection is possible, not
 		that the executor side already landed:
 
-		1. Every repo (manager + each executor line) must be rebased on its base — a
-			repo behind base needs a rebase.
+		1. Every executor line the PR moves must be rebased on its base: it lands by
+			fast-forward. The manager is squash-merged, so it may be behind.
 		2. Every executor line must be landable — its pinned head commit is present
 			in the executor repo, so the post-merge workflow can push it. Being ahead
 			of base is normal; only a missing or incomparable commit fails.
@@ -216,8 +216,10 @@ class PrBranches(ci_lib.Tool):
 				print(f'::error::{label} {check}: {detail}')
 				errors.append(f'{label} {check}: {detail}')
 
-		# 1. every repo must be rebased (not behind base)
+		# 1. every executor line must be rebased (not behind base)
 		for info in infos.values():
+			if info.line is None:
+				continue
 			record(
 				self._label(info),
 				'rebased',

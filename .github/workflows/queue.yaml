@@ -7,8 +7,8 @@ name: GenVM full
 # PRs are retargeted to v<X>-dev with GITHUB_TOKEN, which starts no workflow,
 # so they must get their checks on `opened`; `main` is in lockstep with
 # v<X>-dev, so the results hold after the retarget:
-#   - `initial` (cheap pre-commit + 0-behind) and `check-executor-prs` (the
-#     executor landability precondition) ALWAYS run, in parallel;
+#   - `initial` (cheap pre-commit) and `check-executor-prs` (the executor
+#     rebased + landability precondition) ALWAYS run, in parallel;
 #   - `gate-check` aggregates them and plans the test matrix (plan-queue-matrix);
 #     the heavy `matrix-tests` cells run when the `run-full-tests` label is set
 #     or `/genvm-run-tests` dispatches a one-shot run. Neither authorizes the App
@@ -169,9 +169,9 @@ jobs:
       pr: ${{ github.event.pull_request.number || inputs.pr }}
     secrets: inherit
 
-  # Precondition (run.sh tool pr-branches check): every repo must be rebased on
-  # its base, and every executor line must have its pinned commit in the executor
-  # repo. Ahead-of-base executor work is expected: after the App
+  # Precondition (run.sh tool pr-branches check): every executor line the PR moves
+  # must be rebased on its base and have its pinned commit in the executor repo.
+  # The manager itself may be behind. Ahead-of-base executor work is expected: after the App
   # lands manager, branch_sync_executors.yaml fast-forwards the executor dev refs.
   # Read-only (gh API, no submodule checkout).
   #

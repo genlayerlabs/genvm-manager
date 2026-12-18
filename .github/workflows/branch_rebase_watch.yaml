@@ -1,14 +1,12 @@
 name: branch / not-rebased watch
 
-# Advisory "your branch is stale" indicator. `initial / behind-check` only runs
-# when the PR is pushed, so a PR that goes behind because the BASE moved stays
-# green until someone ticks Merge and the fast-forward is refused. This watches
-# the other edge.
+# Advisory "your branch is stale" indicator. No PR check fails a manager PR for
+# being behind, yet GitHub's up-to-date rule and the merge train refuse it, so
+# a PR that goes behind because the BASE moved would stay green until merge time.
 #
 # It gates nothing: it posts a red `not rebased` check-run (visible on the PR
 # page) and a red `not rebased` label (the surface visible in the PR list), and
-# clears both once the branch is 0 behind again. The enforcing checks are
-# unchanged — `initial / behind-check` remains the enforcing check.
+# clears both once the branch is 0 behind again.
 #
 # Triggers:
 #   - push to a dev branch -> re-evaluate every open PR targeting it (this is
