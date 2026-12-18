@@ -337,7 +337,7 @@ impl Provider for OpenAICompatible {
         )?;
 
         let url = format!("{}/v1/chat/completions", self.config.host);
-        log_trace!(request:serde = request, url = url; "final request body after merging extra");
+        log_trace!(request:serde = genvm_modules_interfaces::redact::redacted_json(&request), url = url; "final request body after merging extra");
 
         let request = serde_json::to_vec(&request)?;
         let request = ctx
@@ -373,7 +373,7 @@ impl Provider for OpenAICompatible {
         }
 
         let response = response.unwrap_or_else(|| {
-            log_warn!(@operator, body:serde = res.body; "openai: missing content, charging usage with empty response");
+            log_warn!(@operator, body:serde = genvm_modules_interfaces::redact::redacted_json(&res.body); "openai: missing content, charging usage with empty response");
             ""
         });
 
@@ -420,7 +420,7 @@ impl Provider for OpenAICompatible {
         )?;
 
         let url = format!("{}/v1/chat/completions", self.config.host);
-        log_trace!(request:serde = request, url = url; "final request body after merging extra");
+        log_trace!(request:serde = genvm_modules_interfaces::redact::redacted_json(&request), url = url; "final request body after merging extra");
 
         let request = serde_json::to_vec(&request)?;
         let request = ctx
@@ -445,7 +445,7 @@ impl Provider for OpenAICompatible {
             .pointer("/choices/0/message/content")
             .and_then(|v| if v.is_null() { Some("") } else { v.as_str() })
             .unwrap_or_else(|| {
-                log_warn!(@operator, body:serde = res.body; "openai: missing json content, charging usage with empty response");
+                log_warn!(@operator, body:serde = genvm_modules_interfaces::redact::redacted_json(&res.body); "openai: missing json content, charging usage with empty response");
                 ""
             });
 
@@ -532,11 +532,11 @@ impl Provider for OLlama {
         model: &str,
     ) -> ModuleResult<ProviderResponse<String>> {
         if !prompt.extra.is_empty() {
-            log_warn!(extra:serde = prompt.extra; "ollama provider ignores extra body fields");
+            log_warn!(extra:serde = genvm_modules_interfaces::redact::redacted_json(&serde_json::Value::Object(prompt.extra.clone())); "ollama provider ignores extra body fields");
         }
         let request = prompt.to_ollama_no_format(model);
         let url = format!("{}/api/generate", self.config.host);
-        log_trace!(request:serde = request, url = url; "final request body after merging extra");
+        log_trace!(request:serde = genvm_modules_interfaces::redact::redacted_json(&request), url = url; "final request body after merging extra");
         let request = serde_json::to_vec(&request)?;
         let request = ctx.client.post(&url).body(request.clone());
         let res = scripting::send_request_get_lua_compatible_response_json(
@@ -556,7 +556,7 @@ impl Provider for OLlama {
             .and_then(|v| v.get("response"))
             .and_then(|v| v.as_str())
             .unwrap_or_else(|| {
-                log_warn!(@operator, body:serde = res.body; "ollama: missing response, charging usage with empty response");
+                log_warn!(@operator, body:serde = genvm_modules_interfaces::redact::redacted_json(&res.body); "ollama: missing response, charging usage with empty response");
                 ""
             });
         Ok(ProviderResponse::new(response.to_owned(), tokens))
@@ -569,7 +569,7 @@ impl Provider for OLlama {
         model: &str,
     ) -> ModuleResult<ProviderResponse<String>> {
         if !prompt.extra.is_empty() {
-            log_warn!(extra:serde = prompt.extra; "ollama provider ignores extra body fields");
+            log_warn!(extra:serde = genvm_modules_interfaces::redact::redacted_json(&serde_json::Value::Object(prompt.extra.clone())); "ollama provider ignores extra body fields");
         }
         let mut request = prompt.to_ollama_no_format(model);
 
@@ -598,7 +598,7 @@ impl Provider for OLlama {
         }
 
         let url = format!("{}/api/generate", self.config.host);
-        log_trace!(request:serde = request, url = url; "final request body after merging extra");
+        log_trace!(request:serde = genvm_modules_interfaces::redact::redacted_json(&request), url = url; "final request body after merging extra");
         let request = serde_json::to_vec(&request)?;
         let request = ctx.client.post(&url).body(request.clone());
         let res = scripting::send_request_get_lua_compatible_response_json(
@@ -618,7 +618,7 @@ impl Provider for OLlama {
             .and_then(|v| v.get("response"))
             .and_then(|v| v.as_str())
             .unwrap_or_else(|| {
-                log_warn!(@operator, body:serde = res.body; "ollama: missing json response, charging usage with empty response");
+                log_warn!(@operator, body:serde = genvm_modules_interfaces::redact::redacted_json(&res.body); "ollama: missing json response, charging usage with empty response");
                 ""
             });
         Ok(ProviderResponse::new(sanitize_json_str(response), tokens))
@@ -662,7 +662,7 @@ impl Provider for Gemini {
         model: &str,
     ) -> ModuleResult<ProviderResponse<String>> {
         if !prompt.extra.is_empty() {
-            log_warn!(extra:serde = prompt.extra; "gemini provider ignores extra body fields");
+            log_warn!(extra:serde = genvm_modules_interfaces::redact::redacted_json(&serde_json::Value::Object(prompt.extra.clone())); "gemini provider ignores extra body fields");
         }
         let mut request = serde_json::json!({
             "generationConfig": {
@@ -679,7 +679,7 @@ impl Provider for Gemini {
             "{}/v1beta/models/{}:generateContent",
             self.config.host, model,
         );
-        log_trace!(request:serde = request, url = url; "final request body");
+        log_trace!(request:serde = genvm_modules_interfaces::redact::log_safe_body(&request), url = url; "final request body");
 
         let request = ctx
             .client
@@ -714,7 +714,7 @@ impl Provider for Gemini {
         }
 
         let res = res.unwrap_or_else(|| {
-            log_warn!(@operator, body:serde = res_json.body; "gemini: missing text, charging usage with empty response");
+            log_warn!(@operator, body:serde = genvm_modules_interfaces::redact::redacted_json(&res_json.body); "gemini: missing text, charging usage with empty response");
             ""
         });
         Ok(ProviderResponse::new(res.into(), tokens))
@@ -727,7 +727,7 @@ impl Provider for Gemini {
         model: &str,
     ) -> ModuleResult<ProviderResponse<String>> {
         if !prompt.extra.is_empty() {
-            log_warn!(extra:serde = prompt.extra; "gemini provider ignores extra body fields");
+            log_warn!(extra:serde = genvm_modules_interfaces::redact::redacted_json(&serde_json::Value::Object(prompt.extra.clone())); "gemini provider ignores extra body fields");
         }
         let mut request = serde_json::json!({
             "generationConfig": {
@@ -743,7 +743,7 @@ impl Provider for Gemini {
             "{}/v1beta/models/{}:generateContent",
             self.config.host, model,
         );
-        log_trace!(request:serde = request, url = url; "final request body after merging extra");
+        log_trace!(request:serde = genvm_modules_interfaces::redact::redacted_json(&request), url = url; "final request body after merging extra");
         let request = serde_json::to_vec(&request)?;
         let request = ctx
             .client
@@ -778,7 +778,7 @@ impl Provider for Gemini {
         }
 
         let res = res.unwrap_or_else(|| {
-            log_warn!(@operator, body:serde = res_json.body; "gemini: missing json text, charging usage with empty response");
+            log_warn!(@operator, body:serde = genvm_modules_interfaces::redact::redacted_json(&res_json.body); "gemini: missing json text, charging usage with empty response");
             ""
         });
 
@@ -862,11 +862,11 @@ impl Provider for Anthropic {
         model: &str,
     ) -> ModuleResult<ProviderResponse<String>> {
         if !prompt.extra.is_empty() {
-            log_warn!(extra:serde = prompt.extra; "anthropic provider ignores extra body fields");
+            log_warn!(extra:serde = genvm_modules_interfaces::redact::redacted_json(&serde_json::Value::Object(prompt.extra.clone())); "anthropic provider ignores extra body fields");
         }
         let request = prompt.to_anthropic_no_format(model)?;
         let url = format!("{}/v1/messages", self.config.host);
-        log_trace!(request:serde = request, url = url; "final request body");
+        log_trace!(request:serde = genvm_modules_interfaces::redact::redacted_json(&request), url = url; "final request body");
         let request = serde_json::to_vec(&request)?;
         let request = ctx
             .client
@@ -891,7 +891,7 @@ impl Provider for Anthropic {
             .pointer("/content/0/text")
             .and_then(|x| x.as_str())
             .unwrap_or_else(|| {
-                log_warn!(@operator, body:serde = res.body; "anthropic: missing text, charging usage with empty response");
+                log_warn!(@operator, body:serde = genvm_modules_interfaces::redact::redacted_json(&res.body); "anthropic: missing text, charging usage with empty response");
                 ""
             });
 
@@ -905,7 +905,7 @@ impl Provider for Anthropic {
         model: &str,
     ) -> ModuleResult<ProviderResponse<serde_json::Map<String, serde_json::Value>>> {
         if !prompt.extra.is_empty() {
-            log_warn!(extra:serde = prompt.extra; "anthropic provider ignores extra body fields");
+            log_warn!(extra:serde = genvm_modules_interfaces::redact::redacted_json(&serde_json::Value::Object(prompt.extra.clone())); "anthropic provider ignores extra body fields");
         }
         let mut request = prompt.to_anthropic_no_format(model)?;
 
@@ -943,7 +943,7 @@ impl Provider for Anthropic {
 
         let request = serde_json::to_vec(&request)?;
         let url = format!("{}/v1/messages", self.config.host);
-        log_trace!(request:serde = request, url = url; "final request body");
+        log_trace!(request:serde = genvm_modules_interfaces::redact::log_safe_body(&request), url = url; "final request body");
         let request = ctx
             .client
             .post(&url)
@@ -968,7 +968,7 @@ impl Provider for Anthropic {
             .and_then(|x| x.as_object())
             .cloned()
             .unwrap_or_else(|| {
-                log_warn!(@operator, body:serde = res.body; "anthropic: missing json input, charging usage with empty object");
+                log_warn!(@operator, body:serde = genvm_modules_interfaces::redact::redacted_json(&res.body); "anthropic: missing json input, charging usage with empty object");
                 serde_json::Map::new()
             });
 
@@ -982,7 +982,7 @@ impl Provider for Anthropic {
         model: &str,
     ) -> ModuleResult<ProviderResponse<bool>> {
         if !prompt.extra.is_empty() {
-            log_warn!(extra:serde = prompt.extra; "anthropic provider ignores extra body fields");
+            log_warn!(extra:serde = genvm_modules_interfaces::redact::redacted_json(&serde_json::Value::Object(prompt.extra.clone())); "anthropic provider ignores extra body fields");
         }
         let mut request = serde_json::json!({
             "model": model,
@@ -1016,7 +1016,7 @@ impl Provider for Anthropic {
         }
 
         let url = format!("{}/v1/messages", self.config.host);
-        log_trace!(request:serde = request, url = url; "final request body after merging extra");
+        log_trace!(request:serde = genvm_modules_interfaces::redact::redacted_json(&request), url = url; "final request body after merging extra");
         let request = serde_json::to_vec(&request)?;
         let request = ctx
             .client
@@ -1041,7 +1041,7 @@ impl Provider for Anthropic {
             .pointer("/content/0/input/result")
             .and_then(|x| x.as_bool())
             .unwrap_or_else(|| {
-                log_error!(@operator, body:serde = res.body; "no result in reason, returning false");
+                log_error!(@operator, body:serde = genvm_modules_interfaces::redact::redacted_json(&res.body); "no result in reason, returning false");
                 false
             });
 

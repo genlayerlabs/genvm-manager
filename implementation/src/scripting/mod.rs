@@ -305,6 +305,18 @@ async fn read_response_body_limited(
     Ok(body)
 }
 
+/// Headers as shown in an error: values of secret-named headers are replaced
+fn diagnostic_headers(headers: BTreeMap<String, bytes::Bytes>) -> GenericValue {
+    GenericValue::Map(BTreeMap::from_iter(headers.into_iter().map(|(k, v)| {
+        let v = if genvm_modules_interfaces::redact::is_secret_key(&k) {
+            GenericValue::Str(genvm_modules_interfaces::redact::REDACTED.to_owned())
+        } else {
+            GenericValue::Bytes(v.to_vec())
+        };
+        (k, v)
+    })))
+}
+
 /// `body_limit_exceeded` tells a body over the caller's limit apart from a
 /// transport that broke mid-read: only the former is a property of the response
 fn reading_body_error(
@@ -320,14 +332,7 @@ fn reading_body_error(
             "rust_error".to_owned(),
             GenericValue::Str(error.to_string()),
         ),
-        (
-            "headers".to_owned(),
-            GenericValue::Map(BTreeMap::from_iter(
-                headers
-                    .into_iter()
-                    .map(|(k, v)| (k, GenericValue::Bytes(v.to_vec()))),
-            )),
-        ),
+        ("headers".to_owned(), diagnostic_headers(headers)),
     ]);
     if error.is::<BodyLimitExceeded>() {
         ctx.insert("body_limit_exceeded".to_owned(), GenericValue::Bool(true));
@@ -381,7 +386,7 @@ pub async fn send_request_get_lua_compatible_response_bytes(
     };
 
     metrics.rx_bytes.add(body.len() as u64);
-    log_trace!(body:bytes = body, len = body.len(); "read body");
+    log_trace!(body:serde = genvm_modules_interfaces::redact::log_safe_body(&body), len = body.len(); "read body");
 
     if error_on_status && status != 200 {
         return Err(ModuleError {
@@ -390,15 +395,11 @@ pub async fn send_request_get_lua_compatible_response_bytes(
             ctx: BTreeMap::from([
                 ("url".to_owned(), GenericValue::Str(url.to_owned())),
                 ("status".to_string(), GenericValue::Number(status.into())),
+                ("headers".to_owned(), diagnostic_headers(new_headers)),
                 (
-                    "headers".to_owned(),
-                    GenericValue::Map(BTreeMap::from_iter(
-                        new_headers
-                            .into_iter()
-                            .map(|(k, v)| (k, GenericValue::Bytes(v.to_vec()))),
-                    )),
+                    "body".to_owned(),
+                    GenericValue::Bytes(genvm_modules_interfaces::redact::redact_body(&body)),
                 ),
-                ("body".to_owned(), GenericValue::Bytes(body)),
             ]),
         }
         .into());
@@ -452,22 +453,18 @@ pub async fn send_request_get_lua_compatible_response_json(
                     ("url".to_owned(), GenericValue::Str(url.to_owned())),
                     ("status".to_string(), GenericValue::Number(status.into())),
                     ("rust_error".to_owned(), GenericValue::Str(e.to_string())),
+                    ("headers".to_owned(), diagnostic_headers(new_headers)),
                     (
-                        "headers".to_owned(),
-                        GenericValue::Map(BTreeMap::from_iter(
-                            new_headers
-                                .into_iter()
-                                .map(|(k, v)| (k, GenericValue::Bytes(v.to_vec()))),
-                        )),
+                        "body".to_owned(),
+                        GenericValue::Bytes(genvm_modules_interfaces::redact::redact_body(&body)),
                     ),
-                    ("body".to_owned(), GenericValue::Bytes(body)),
                 ]),
             }
             .into());
         }
     };
 
-    log_trace!(body:serde = body; "read body");
+    log_trace!(body:serde = genvm_modules_interfaces::redact::redacted_json(&body); "read body");
 
     if error_on_status && status != 200 {
         return Err(ModuleError {
@@ -476,15 +473,11 @@ pub async fn send_request_get_lua_compatible_response_json(
             ctx: BTreeMap::from([
                 ("url".to_owned(), GenericValue::Str(url.to_owned())),
                 ("status".to_string(), GenericValue::Number(status.into())),
+                ("headers".to_owned(), diagnostic_headers(new_headers)),
                 (
-                    "headers".to_owned(),
-                    GenericValue::Map(BTreeMap::from_iter(
-                        new_headers
-                            .into_iter()
-                            .map(|(k, v)| (k, GenericValue::Bytes(v.to_vec()))),
-                    )),
+                    "body".to_owned(),
+                    genvm_modules_interfaces::redact::redacted_json(&body).into(),
                 ),
-                ("body".to_owned(), body.into()),
             ]),
         }
         .into());

@@ -271,7 +271,7 @@ where
 ///
 /// An error that is not a [`ModuleError`] is fatal, so "not a `ModuleError`"
 /// and "`fatal: true`" are indistinguishable past this point
-pub(crate) fn module_error_to_wire<R>(
+pub fn module_error_to_wire<R>(
     err: anyhow::Error,
     genvm_id: genvm_modules_interfaces::GenVMId,
 ) -> genvm_modules_interfaces::Result<R> {
