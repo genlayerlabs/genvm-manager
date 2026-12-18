@@ -148,7 +148,7 @@ The total sum of all balances should remain the same before and after the transa
 ```
 
 ## Differences
-[@MuncleUscles](#muncleuscles) approach:
+[@MuncleUscles](#muncleuscles-proposal) approach:
 - does not allow to get data from the web, _input_ is embedded into the `task_prompt`
 - `def compute_updated_balances():` captures `task_prompt` which can be bug prone
 - > The balance of the sender should have decreased by the amount sent.

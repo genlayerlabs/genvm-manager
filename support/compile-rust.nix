@@ -48,6 +48,9 @@ in
 
   extraLibs ? [ ],
 
+  # Crates a release must not link or build, e.g. fuzzing support or vendored Lua
+  forbiddenCrates ? builtins.fromJSON (builtins.readFile ./release-forbidden-crates.json),
+
   depsExtraArgs ? { },
 
   # Toggles whether a custom sysroot is created when the target is a .json file.
@@ -82,12 +85,15 @@ let
     }
     .${target};
 
-  # On a darwin host the arm64-macos target is native, so the native
-  # clang/ld64 toolchain links it correctly. zig is a cross-compiler whose
-  # 0.15.1 self-hosted MachO linker crashes (SIGABRT/SIGSEGV) on these
-  # links; skip the zig cargo wrapper on darwin and let cargo fall back to
-  # the native cc. zig stays in use for the linux cross targets.
-  rust-pkg = import ./rust.nix (args0 // { withZig = !pkgs.stdenv.hostPlatform.isDarwin; });
+  # Only a darwin host building arm64-macos links natively with clang/ld64.
+  # zig's 0.15.1 self-hosted MachO linker crashes (SIGABRT/SIGSEGV) on those
+  # links, so skip the zig cargo wrapper there and let cargo fall back to the
+  # native cc. Every other pairing keeps zig: the linux targets, including
+  # when cross-built from a darwin host, and arm64-macos cross-built from a
+  # linux host, which has no native macOS linker.
+  rust-pkg = import ./rust.nix (
+    args0 // { withZig = !(pkgs.stdenv.hostPlatform.isDarwin && target == "arm64-macos"); }
+  );
 in
 
 stdenv.mkDerivation (
@@ -169,6 +175,18 @@ stdenv.mkDerivation (
 
       echo "PATH=$PATH"
       echo "RUSTFLAGS=$RUSTFLAGS"
+
+      # The graph `cargo build` below resolves: same target, features and dependency kinds
+      cargo tree --target ${targetAsRust} --offline -e normal,build --prefix none --format '{p}' \
+        | cut -d' ' -f1 | sort -u > $NIX_BUILD_TOP/release-crates
+      forbidden=$(grep -Fxf ${pkgs.writeText "forbidden-crates" (lib.concatLines forbiddenCrates)} $NIX_BUILD_TOP/release-crates || true)
+      if [[ -n "$forbidden" ]]
+      then
+      echo "forbidden crates in the release graph: $forbidden"
+      cargo tree --target ${targetAsRust} --offline -e normal,build $(printf -- '-i %s ' $forbidden)
+      exit 1
+      fi
+
       echo cargo build --target ${targetAsRust} -j $NIX_BUILD_CORES --offline --profile=${profile} ${verbose}
       cargo build --target ${targetAsRust} -j $NIX_BUILD_CORES --offline --profile=${profile} ${verbose}
       runHook postBuild

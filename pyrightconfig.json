@@ -1,0 +1,21 @@
+{
+  "include": ["support/ci", "support/tools/genvm-tool", "tests/runner"],
+  "pythonVersion": "3.12",
+  "typeCheckingMode": "standard",
+  "enableTypeIgnoreComments": false,
+  "reportUnnecessaryTypeIgnoreComment": "error",
+  "executionEnvironments": [
+    {
+      "root": "support/ci",
+      "extraPaths": ["docs/website/common"]
+    },
+    {
+      "root": "support/tools/genvm-tool",
+      "extraPaths": ["tests/runner"]
+    },
+    {
+      "root": "tests/runner",
+      "extraPaths": ["support/tools/genvm-tool"]
+    }
+  ]
+}

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import sys
 import typing
 import urllib.parse
@@ -51,8 +52,7 @@ def run_verify_file(args):
 	path = Path(args.file)
 	expected_hash: str | None = args.expected_hash
 	if expected_hash is None:
-		expected_hash = path.name
-		expected_hash = expected_hash.removesuffix('.tar')
+		expected_hash = path.stem
 
 	if not all([x in HASH_VALID_CHARS for x in expected_hash]):
 		print(f'invalid hash {expected_hash}', file=sys.stderr)
@@ -78,13 +78,16 @@ def _load_registry(file: str) -> dict[str, list[str]]:
 
 	ret: dict[str, list[str]] = {}
 
+	# Frozen legacy lines ship `{id: [hash]}`, the others `{id: {versions: {hash: ...}}}`.
 	for k, v in contents.items():
 		if isinstance(v, str):
 			ret[k] = [v]
-		elif isinstance(v, list):
-			if not all([isinstance(x, str) for x in v]):
-				raise RuntimeError(f'registry value must be str | list[str] for {k}')
+		elif isinstance(v, dict) and isinstance(v.get('versions'), dict):
+			ret[k] = list(v['versions'])
+		elif isinstance(v, list) and all(isinstance(x, str) for x in v):
 			ret[k] = v
+		else:
+			raise RuntimeError(f'unexpected registry value for {k}')
 
 	for v in ret.values():
 		v.sort()
@@ -92,12 +95,12 @@ def _load_registry(file: str) -> dict[str, list[str]]:
 	return ret
 
 
-def _object_gcs_path(name: str, hash: str) -> str:
-	return f'genvm_runners/{name}/{hash}.tar'
+def _object_gcs_path(name: str, hash: str, ext: str) -> str:
+	return f'genvm_runners/{name}/{hash}.{ext}'
 
 
-def _download_single(name: str, hash: str) -> bytes:
-	url = f'https://storage.googleapis.com/gh-af/{_object_gcs_path(name, hash)}'
+def _download_single(name: str, hash: str, ext: str) -> bytes:
+	url = f'https://storage.googleapis.com/gh-af/{_object_gcs_path(name, hash, ext)}'
 	with urllib.request.urlopen(url) as f:
 		return f.read()
 
@@ -140,7 +143,7 @@ def run_download(args):
 	for name, hashes in registry.items():
 		for hash in hashes:
 			try:
-				cur_dst = dst.joinpath(name, hash[:2], hash[2:] + '.tar')
+				cur_dst = dst.joinpath(name, hash[:2], hash[2:] + '.' + args.extension)
 
 				if cur_dst.exists():
 					data = cur_dst.read_bytes()
@@ -153,7 +156,7 @@ def run_download(args):
 				else:
 					print(f'info: not found {cur_dst}')
 
-				data = _download_single(name, hash)
+				data = _download_single(name, hash, args.extension)
 				if not check_bytes(data, hash):
 					raise ValueError('hash mismatch')
 
@@ -174,11 +177,11 @@ def run_download(args):
 	print(json.dumps({'downloaded': successful}, sort_keys=True))
 
 
-def _upload_single(name: str, hash: str, contents: bytes, *, token: str):
+def _upload_single(name: str, hash: str, contents: bytes, *, ext: str, token: str):
 	if not check_bytes(contents, hash):
 		raise ValueError('hash mismatch')
 
-	object_name = urllib.parse.quote_plus(_object_gcs_path(name, hash))
+	object_name = urllib.parse.quote_plus(_object_gcs_path(name, hash, ext))
 
 	upload_url = f'https://storage.googleapis.com/upload/storage/v1/b/gh-af/o?uploadType=media&name={object_name}'
 
@@ -248,8 +251,10 @@ def run_upload(args):
 		for hash in hashes:
 			try:
 				print(f'trying {name}:{hash} ...')
-				data = root.joinpath(name, hash[:2], hash[2:] + '.tar').read_bytes()
-				_upload_single(name, hash, data, token=token)
+				data = root.joinpath(
+					name, hash[:2], hash[2:] + '.' + args.extension
+				).read_bytes()
+				_upload_single(name, hash, data, ext=args.extension, token=token)
 			except Exception as e:
 				print(f'warn: failed to upload {name}:{hash}, {e}', file=sys.stderr)
 
@@ -268,6 +273,26 @@ def run_merge(args):
 	print(json.dumps(all_regs_list, sort_keys=True))
 
 
+EXECUTOR_LINE_TARGET_RE = re.compile(r'^executor-v\d+\.\d+-(?P<platform>.+)$')
+
+
+def _expand_targets(targets: set[str]) -> set[str]:
+	"""
+	Add the per-platform alias of every per-line executor target.
+
+	Every executor line builds against the same dependency set, so the registry
+	keys them by platform (`executor-amd64-linux`), while the build targets name
+	a line too (`executor-v0.3-amd64-linux`). Without this, a per-line target
+	matches no dependency and the prefetch is a silent no-op.
+	"""
+	expanded = set(targets)
+	for target in targets:
+		match = EXECUTOR_LINE_TARGET_RE.match(target)
+		if match:
+			expanded.add(f'executor-{match.group("platform")}')
+	return expanded
+
+
 def _iter_needed_deps(targets: set[str] | None, all_deps: bool):
 	deps_file = (
 		Path(__file__).resolve().parent.parent / 'libs' / 'deps' / 'dependency-urls.json'
@@ -275,6 +300,9 @@ def _iter_needed_deps(targets: set[str] | None, all_deps: bool):
 
 	with open(deps_file, 'r') as f:
 		deps = json.load(f)
+
+	if targets is not None:
+		targets = _expand_targets(targets)
 
 	for dep in deps:
 		if not all_deps and not dep.get('must_preload', False):
@@ -364,6 +392,119 @@ def run_push_needed(args):
 	subprocess.run(cmd, check=True, env=ORIGINAL_ENV)
 
 
+_PIN_CHECK_EXPR = """
+let
+	inherit (builtins.fromJSON (builtins.getEnv "GENVM_PIN_CHECK")) root entry src name;
+	lock = builtins.fromJSON (builtins.readFile (/. + root + "/flake.lock"));
+	nixpkgs = builtins.fetchTree lock.nodes.${lock.nodes.root.inputs.nixpkgs}.locked;
+	# a flat hash would otherwise be served from tarballs.nixos.org, bypassing `src`
+	pkgs = import nixpkgs { config.hashedMirrors = [ ]; };
+in
+(import (/. + root + "/libs/deps/fetch-dep.nix") { inherit pkgs; } (
+	entry
+	// {
+		nix_der_name = name;
+		original_url = "file://${builtins.storePath src}";
+		alternative_urls = [ ];
+	}
+)).drvPath
+"""
+
+
+def _matches_pin(dep: dict, filename: str, data: bytes) -> bool:
+	"""
+	Fetches `data` with the dep's own nix fetcher, so the pinned hash is checked exactly as the build checks it
+	"""
+	import secrets
+	import subprocess
+	import tempfile
+
+	with tempfile.TemporaryDirectory() as tmp:
+		# a store name admits only these characters; the extension must survive for unpacking
+		file = Path(tmp) / re.sub(r'[^A-Za-z0-9+._?=-]', '_', filename)
+		file.write_bytes(data)
+		src = run_subprocess_get_stdout(
+			['nix', 'store', 'add-file', str(file)],
+			text=True,
+			capture_output=True,
+			env=ORIGINAL_ENV,
+		)
+
+	# a fresh name keeps nix from reusing an already valid output
+	check_name = f'mirror-check-{secrets.token_hex(8)}'
+	try:
+		check_args = {
+			'root': str(Path(__file__).resolve().parent.parent),
+			'entry': dep,
+			'src': src,
+			'name': check_name,
+		}
+		drv = run_subprocess_get_stdout(
+			['nix', 'eval', '--impure', '--raw', '--expr', _PIN_CHECK_EXPR],
+			text=True,
+			capture_output=True,
+			env={**ORIGINAL_ENV, 'GENVM_PIN_CHECK': json.dumps(check_args)},
+		)
+		proc = subprocess.run(
+			['nix', 'build', '--no-link', f'{drv}^out'],
+			text=True,
+			capture_output=True,
+			env=ORIGINAL_ENV,
+		)
+	finally:
+		# the drv keeps `src` alive, so all go in one call; globbing also catches the
+		# output a hash mismatch registers under the hash it actually got
+		garbage = [
+			str(p)
+			for p in Path(src).parent.glob(f'*-{check_name}*')
+			if not p.name.endswith('.lock')
+		] + [src]
+		deleted = subprocess.run(
+			['nix', 'store', 'delete', *garbage],
+			text=True,
+			capture_output=True,
+			env=ORIGINAL_ENV,
+		)
+		if deleted.returncode != 0:
+			print(f'warn: failed to delete {garbage}: {deleted.stderr}', file=sys.stderr)
+
+	if proc.returncode == 0:
+		return True
+	# only failures of the check derivation itself: not those of curl/unzip or the store
+	drv_re = re.escape(drv)
+	if re.search(
+		rf"hash mismatch in fixed-output derivation '{drv_re}'"
+		rf"|Cannot build '{drv_re}'\.\s+Reason: builder failed"
+		rf"|builder for '{drv_re}' failed",
+		proc.stderr,
+	):
+		return False
+	raise RuntimeError(f'pin check of {dep["name"]} failed:\n{proc.stderr}')
+
+
+def _download(url: str, user_agent: str) -> bytes:
+	req = urllib.request.Request(
+		url, headers={'User-Agent': f'genvm-mirror ({user_agent})'}
+	)
+	with urllib.request.urlopen(req) as resp:
+		return resp.read()
+
+
+def _mirror_state(
+	dep: dict, filename: str, public_url: str, user_agent: str
+) -> typing.Literal['ok', 'unreadable', 'stale']:
+	import urllib.error
+
+	try:
+		data = _download(public_url, user_agent)
+	except urllib.error.HTTPError as e:
+		# GCS answers 403 rather than 404 for a missing object without public list access
+		if e.code in (403, 404):
+			return 'unreadable'
+		raise
+	return 'ok' if _matches_pin(dep, filename, data) else 'stale'
+
+
 def run_mirror_to_gcs(args):
 	deps_file = (
 		Path(__file__).resolve().parent.parent / 'libs' / 'deps' / 'dependency-urls.json'
@@ -404,8 +545,20 @@ def run_mirror_to_gcs(args):
 		upload_object = upload_template.format(name=name, filename=filename)
 		public_url = f'https://storage.googleapis.com/{args.bucket}/{upload_object}'
 
-		if public_url in dep.get('alternative_urls', []):
-			continue
+		already_mirrored = public_url in dep.get('alternative_urls', [])
+		if already_mirrored:
+			if not args.repair:
+				continue
+			try:
+				state = _mirror_state(dep, filename, public_url, args.user_agent)
+			except Exception as e:
+				print(f'err: failed to check mirror of {name}: {e}', file=sys.stderr)
+				had_failure = True
+				continue
+			if state == 'ok':
+				print(f'info: mirror of {name} matches its pin')
+				continue
+			print(f'warn: mirror of {name} is {state}', file=sys.stderr)
 
 		if dry_run:
 			print(
@@ -417,12 +570,11 @@ def run_mirror_to_gcs(args):
 
 		try:
 			print(f'info: downloading {name} from {original_url}')
-			download_req = urllib.request.Request(
-				original_url,
-				headers={'User-Agent': f'genvm-mirror ({args.user_agent})'},
-			)
-			with urllib.request.urlopen(download_req) as resp:
-				data = resp.read()
+			data = _download(original_url, args.user_agent)
+			if not _matches_pin(dep, filename, data):
+				print(f'err: {original_url} does not match the pin of {name}', file=sys.stderr)
+				had_failure = True
+				continue
 
 			print(f'info: uploading {name} to gs://{args.bucket}/{upload_object}')
 			req = urllib.request.Request(
@@ -437,10 +589,18 @@ def run_mirror_to_gcs(args):
 			with urllib.request.urlopen(req) as resp:
 				resp.read()
 
-			if 'alternative_urls' not in dep:
-				dep['alternative_urls'] = []
-			dep['alternative_urls'].append(public_url)
-			modified = True
+			# an upload cannot fix an object the bucket does not serve publicly
+			head_req = urllib.request.Request(
+				public_url,
+				method='HEAD',
+				headers={'User-Agent': f'genvm-mirror ({args.user_agent})'},
+			)
+			with urllib.request.urlopen(head_req):
+				pass
+
+			if not already_mirrored:
+				dep.setdefault('alternative_urls', []).append(public_url)
+				modified = True
 
 			print(f'info: done {name}')
 		except Exception as e:
@@ -470,6 +630,11 @@ if __name__ == '__main__':
 	verify_file_parser.set_defaults(func=run_verify_file)
 
 	download_parser = subparsers.add_parser('download')
+	download_parser.add_argument(
+		'--extension',
+		default='zip',
+		help='runner archive extension; the frozen v0.2.x line uses `tar`',
+	)
 	download_parser.add_argument('--dest', default='.')
 	download_parser.add_argument('--allow-partial', default=False, action='store_true')
 	download_parser.add_argument('--nix-preload', default=False, action='store_true')
@@ -477,6 +642,11 @@ if __name__ == '__main__':
 	download_parser.set_defaults(func=run_download)
 
 	upload_file_parser = subparsers.add_parser('upload')
+	upload_file_parser.add_argument(
+		'--extension',
+		default='zip',
+		help='runner archive extension; the frozen v0.2.x line uses `tar`',
+	)
 	upload_file_parser.add_argument('--root', default='.')
 	upload_file_parser.add_argument('--registry', required=True, metavar='FILE')
 	upload_file_parser.set_defaults(func=run_upload)
@@ -517,10 +687,10 @@ if __name__ == '__main__':
 	)
 	mirror_parser.add_argument('--dry-run', action='store_true', default=False)
 	mirror_parser.add_argument(
-		'--force',
+		'--repair',
 		action='store_true',
 		default=False,
-		help='re-upload deps that already have alternative URLs',
+		help='check existing mirrors against the pinned hash and re-upload unreadable or stale ones',
 	)
 	mirror_parser.set_defaults(func=run_mirror_to_gcs)
 

@@ -1,1 +1,1 @@
-(rust | integration) & !bench & !fuzz
+(rust | integration) & !bench & !needs-fuzz
