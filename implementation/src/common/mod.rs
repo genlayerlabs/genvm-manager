@@ -271,7 +271,7 @@ where
 ///
 /// An error that is not a [`ModuleError`] is fatal, so "not a `ModuleError`"
 /// and "`fatal: true`" are indistinguishable past this point
-pub(crate) fn module_error_to_wire<R>(
+pub fn module_error_to_wire<R>(
     err: anyhow::Error,
     genvm_id: genvm_modules_interfaces::GenVMId,
 ) -> genvm_modules_interfaces::Result<R> {
@@ -424,7 +424,7 @@ pub async fn handle_stream<T, R, S, P: MessageHandlerProvider<T, R>>(
         Ok(Some(hello)) => hello,
     };
 
-    log_trace!(hello:serde = hello; "read hello");
+    log_trace!(hello:serde = genvm_modules_interfaces::redact::redacted_serialize(&hello); "read hello");
 
     let exec_ctx = if let Some(ctx) = exec_ctx {
         ctx

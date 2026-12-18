@@ -25,7 +25,11 @@ pub struct Request {
     #[serde(default)]
     pub response_body_max_size: Option<usize>,
 
-    #[serde(with = "serde_bytes", default = "default_none")]
+    #[serde(
+        deserialize_with = "serde_bytes::deserialize",
+        default = "default_none",
+        serialize_with = "serialize_log_safe_body"
+    )]
     pub body: Option<Vec<u8>>,
     #[serde(default = "default_false")]
     pub sign: bool,
@@ -49,10 +53,37 @@ pub struct Request {
     pub headers_normalized: bool,
 }
 
-const REDACTED_HEADERS: &[&str] = &["authorization", "proxy-authorization"];
-
+/// Credentials by name: `Authorization`, `X-Api-Key`, `X-Auth-Token` and the like
 fn is_redacted(name: &str) -> bool {
-    REDACTED_HEADERS.contains(&name.to_lowercase().trim())
+    genvm_modules_interfaces::redact::is_secret_key(name)
+}
+
+/// Serialization is only for logs: a JSON body is redacted and an opaque one is
+/// reduced to its size
+fn serialize_log_safe_body<S: serde::Serializer>(
+    body: &Option<Vec<u8>>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    use serde::Serialize as _;
+
+    body.as_deref()
+        .map(genvm_modules_interfaces::redact::log_safe_body)
+        .serialize(serializer)
+}
+
+struct LogSafeBody<'a>(&'a Option<Vec<u8>>);
+
+impl std::fmt::Debug for LogSafeBody<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("body")
+            .field(
+                &self
+                    .0
+                    .as_deref()
+                    .map(genvm_modules_interfaces::redact::log_safe_body),
+            )
+            .finish()
+    }
 }
 
 /// Serialization is only for logs, which must not carry credentials
@@ -93,7 +124,7 @@ impl std::fmt::Debug for Request {
             .field("url", &self.url)
             .field("headers", &RedactedHeaders(&self.headers))
             .field("response_body_max_size", &self.response_body_max_size)
-            .field("body", &self.body)
+            .field("body", &LogSafeBody(&self.body))
             .field("sign", &self.sign)
             .field("json", &self.json)
             .field("error_on_status", &self.error_on_status)
@@ -193,9 +224,13 @@ mod tests {
         let request: super::Request = serde_json::from_value(serde_json::json!({
             "method": "GET",
             "url": "http://sidecar/render",
+            "body": br#"{"access_token":"d-secret"}"#.to_vec(),
             "headers": {
                 "Authorization": b"Bearer a-secret".to_vec(),
                 "proxy-authorization": b"Basic b-secret".to_vec(),
+                "X-Api-Key": b"c-secret".to_vec(),
+                "AuthoriZation-Extra": b"e-secret".to_vec(),
+                "Proxy-AuthoriZation": b"f-secret".to_vec(),
                 "accept": b"text/plain".to_vec(),
             },
         }))
@@ -206,7 +241,12 @@ mod tests {
         let headers = &serialized["headers"];
         assert_eq!(headers["Authorization"], "<redacted>", "{serialized}");
         assert_eq!(headers["proxy-authorization"], "<redacted>", "{serialized}");
+        assert_eq!(headers["X-Api-Key"], "<redacted>", "{serialized}");
+        assert_eq!(headers["AuthoriZation-Extra"], "<redacted>", "{serialized}");
+        assert_eq!(headers["Proxy-AuthoriZation"], "<redacted>", "{serialized}");
         assert!(headers["accept"].is_array(), "{serialized}");
+
+        assert!(!serialized.to_string().contains("d-secret"), "{serialized}");
 
         let debug = format!("{request:?}");
         assert!(!debug.contains("secret"), "{debug}");

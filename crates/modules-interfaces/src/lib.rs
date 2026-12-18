@@ -20,6 +20,7 @@ pub mod domain;
 pub mod host_fns;
 pub mod manager_api;
 pub mod nested;
+pub mod redact;
 pub use abi_stub::*;
 pub use domain::*;
 pub use nested::*;
