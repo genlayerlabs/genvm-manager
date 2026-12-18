@@ -190,3 +190,20 @@ fn shape_keeps_structure_not_content() {
         "{out}"
     );
 }
+
+#[test]
+fn shape_redacts_secret_named_values_of_any_type() {
+    let v = serde_json::json!({
+        "access_token": 726418,
+        "client_secret": {"value": 814761},
+        "key": [83, 69, 67, 82, 69, 84],
+        "list": [{"token": true}],
+        "n": 5,
+    });
+    let out = log_shape(&v).to_string();
+    for leaked in ["726418", "814761", "83", "true"] {
+        assert!(!out.contains(leaked), "{leaked} leaked: {out}");
+    }
+    assert!(out.contains("\"n\":5"), "{out}");
+    assert_eq!(out.matches("<redacted>").count(), 4, "{out}");
+}

@@ -99,8 +99,14 @@ async fn provider_call_logs_carry_no_credentials() {
     let leaked_json = r#"{"access_token":"SECRET-ANSWER"}"#;
     let (host, seen) = serve(vec![
         ("200 OK", completion(leaked_json)),
-        ("200 OK", completion(leaked_json)),
-        ("200 OK", completion("not json SECRET-ANSWER")),
+        (
+            "200 OK",
+            completion(r#"{"access_token":726418,"client_secret":{"value":814761}}"#),
+        ),
+        (
+            "200 OK",
+            completion(&serde_json::to_string(leaked_json).unwrap()),
+        ),
         (
             "500 Internal Server Error",
             r#"{"access_token":"SECRET-ANSWER"}"#.to_owned(),
@@ -159,8 +165,11 @@ async fn provider_call_logs_carry_no_credentials() {
     let bool_res = run(prompt::ExtendedOutputFormat::Bool).await.unwrap();
     assert!(matches!(bool_res.result, PromptAnswerData::Bool(false)));
 
-    // unparseable JSON, then a failed provider response (the error path)
-    run(prompt::ExtendedOutputFormat::JSON).await.unwrap();
+    // a double-encoded answer cannot be parsed into a map: boolean mode warns and answers false
+    let bool_res = run(prompt::ExtendedOutputFormat::Bool).await.unwrap();
+    assert!(matches!(bool_res.result, PromptAnswerData::Bool(false)));
+
+    // the error path: a failed provider response
     run(prompt::ExtendedOutputFormat::Text).await.unwrap_err();
 
     let wire = seen.lock().unwrap().clone();
@@ -173,6 +182,11 @@ async fn provider_call_logs_carry_no_credentials() {
     let logged = String::from_utf8_lossy(&captured.0.lock().unwrap()).into_owned();
     assert!(logged.contains("exec_prompt_in_provider"), "{logged}");
     assert!(logged.contains("prompt execution error"), "{logged}");
+    assert!(logged.contains("unparseable json response"), "{logged}");
     assert!(!logged.contains("SECRET-PROMPT-KEY"), "{logged}");
     assert!(!logged.contains("SECRET-ANSWER"), "{logged}");
+    assert!(
+        !logged.contains("726418") && !logged.contains("814761"),
+        "{logged}"
+    );
 }

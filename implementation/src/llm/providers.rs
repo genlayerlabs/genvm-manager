@@ -147,7 +147,7 @@ pub trait Provider {
         // Unparseable output still cost the operator; charge the usage with an
         // empty object rather than dropping the tokens by erroring.
         let parsed = serde_json::from_str(&json_str).unwrap_or_else(|e| {
-            log_warn!(@operator, len = json_str.len(), error = e.to_string(); "unparseable json response, charging usage with empty object");
+            log_warn!(@operator, len = json_str.len(), category = format!("{:?}", e.classify()), line = e.line(), column = e.column(); "unparseable json response, charging usage with empty object");
             serde_json::Map::new()
         });
 

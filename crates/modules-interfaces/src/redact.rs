@@ -145,7 +145,7 @@ pub fn redacted_serialize<T: serde::Serialize + ?Sized>(value: &T) -> serde_json
 
 /// The structure of `value` without its content, for provider output nobody inspected
 ///
-/// Keys (redacted ones included) and the kind of each leaf survive; strings are reduced to
+/// Keys survive, with secret-named values replaced whole, and so does the kind of each other leaf; strings are reduced to
 /// their size, so nothing a provider chose to say reaches a log
 pub fn log_shape(value: &serde_json::Value) -> serde_json::Value {
     use serde_json::Value;
@@ -153,9 +153,18 @@ pub fn log_shape(value: &serde_json::Value) -> serde_json::Value {
     match value {
         Value::String(s) => Value::String(format!("<{} bytes>", s.len())),
         Value::Array(items) => Value::Array(items.iter().map(log_shape).collect()),
-        Value::Object(map) => {
-            Value::Object(map.iter().map(|(k, v)| (k.clone(), log_shape(v))).collect())
-        }
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(k, v)| {
+                    let v = if is_secret_key(k) {
+                        Value::String(REDACTED.to_owned())
+                    } else {
+                        log_shape(v)
+                    };
+                    (k.clone(), v)
+                })
+                .collect(),
+        ),
         other => other.clone(),
     }
 }
