@@ -424,7 +424,7 @@ pub async fn handle_stream<T, R, S, P: MessageHandlerProvider<T, R>>(
         Ok(Some(hello)) => hello,
     };
 
-    log_trace!(hello:serde = hello; "read hello");
+    log_trace!(hello:serde = genvm_modules_interfaces::redact::redacted_serialize(&hello); "read hello");
 
     let exec_ctx = if let Some(ctx) = exec_ctx {
         ctx

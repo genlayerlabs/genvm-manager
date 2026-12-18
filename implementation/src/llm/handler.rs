@@ -231,7 +231,7 @@ impl Inner {
         payload: llm_iface::PromptPayload,
         remaining_time_fee_gen_wei: primitive_types::U256,
     ) -> ModuleResult<llm_iface::PromptAnswer> {
-        log_debug_into!(&LoggerWithId, payload:serde = payload, genvm_id:id = self.genvm_id.0; "exec_prompt start");
+        log_debug_into!(&LoggerWithId, payload:serde = genvm_modules_interfaces::redact::redacted_serialize(&payload), genvm_id:id = self.genvm_id.0; "exec_prompt start");
 
         let payload = self
             .user_vm
@@ -252,7 +252,7 @@ impl Inner {
             Err(err) => Self::try_catch_budget_exhausted(err)?,
         };
 
-        log_debug_into!(&LoggerWithId, result:serde = res, genvm_id:id = self.genvm_id.0; "exec_prompt returned");
+        log_debug_into!(&LoggerWithId, result:serde = genvm_modules_interfaces::redact::log_shape(&genvm_modules_interfaces::redact::redacted_serialize(&res)), genvm_id:id = self.genvm_id.0; "exec_prompt returned");
 
         Ok(res)
     }
@@ -263,7 +263,7 @@ impl Inner {
         payload: llm_iface::PromptTemplatePayload,
         remaining_time_fee_gen_wei: primitive_types::U256,
     ) -> ModuleResult<llm_iface::PromptAnswer> {
-        log_debug_into!(&LoggerWithId, payload:serde = payload, genvm_id:id = self.genvm_id.0; "exec_prompt_template start");
+        log_debug_into!(&LoggerWithId, payload:serde = genvm_modules_interfaces::redact::redacted_serialize(&payload), genvm_id:id = self.genvm_id.0; "exec_prompt_template start");
 
         let payload = self
             .user_vm
@@ -284,7 +284,7 @@ impl Inner {
             Err(err) => Self::try_catch_budget_exhausted(err)?,
         };
 
-        log_debug_into!(&LoggerWithId, result:serde = res, genvm_id:id = self.genvm_id.0; "exec_prompt_template returned");
+        log_debug_into!(&LoggerWithId, result:serde = genvm_modules_interfaces::redact::log_shape(&genvm_modules_interfaces::redact::redacted_serialize(&res)), genvm_id:id = self.genvm_id.0; "exec_prompt_template returned");
 
         Ok(res)
     }
