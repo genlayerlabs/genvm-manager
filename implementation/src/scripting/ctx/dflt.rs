@@ -74,6 +74,8 @@ pub fn create_global(
     dflt.set("log_json", vm.create_function(|vm: &mlua::Lua, data: mlua::Value| {
         let mut as_serde: BTreeMap<String, genvm_modules_interfaces::GenericValue> = vm.from_value(data)?;
 
+        genvm_modules_interfaces::redact::redact_secret_fields_in_map(&mut as_serde);
+
         let level = as_serde.remove("level");
         let level = level.and_then(|x| x.as_str().map(|x| x.to_owned())).map(|x| logger::Level::from_str(&x).unwrap_or(logger::Level::Info)).unwrap_or(logger::Level::Info);
 
@@ -89,7 +91,8 @@ pub fn create_global(
     dflt.set(
         "user_error",
         vm.create_function(|vm: &mlua::Lua, data: mlua::Value| {
-            let as_serde: ModuleError = vm.from_value(data)?;
+            let mut as_serde: ModuleError = vm.from_value(data)?;
+            genvm_modules_interfaces::redact::redact_secret_fields_in_map(&mut as_serde.ctx);
 
             Err::<(), mlua::Error>(mlua::Error::ExternalError(Arc::new(as_serde)))
         })?,

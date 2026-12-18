@@ -9,7 +9,7 @@ use std::{
 use crate::{common, scripting};
 
 pub mod config;
-mod handler;
+pub mod handler;
 pub mod merge;
 pub mod prompt;
 pub mod providers;
