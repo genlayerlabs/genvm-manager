@@ -54,7 +54,7 @@ runs:
       if: ${{ inputs.with_nix == 'true' || inputs.third_party != 'none' }}
       # Pinned at every call site of these actions, `# <branch>` naming where the
       # sha came from: a job re-run later has to run the action it first ran.
-      uses: genlayerlabs/github-actions/nix-setup@704332c1cdc3ff041ce69904395ef822d0c4f58b # main
+      uses: genlayerlabs/github-actions/nix-setup@03ff74efbda857faf9e0b7e67b6ee9ecc9ad0c93 # main
       with:
         github_token: ${{ inputs.github_token }}
         cache_pull_token: ${{ inputs.nix_cache_pull_token }}
