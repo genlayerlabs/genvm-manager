@@ -394,7 +394,7 @@ pub async fn send_request_get_lua_compatible_response_bytes(
             fatal: true,
             ctx: BTreeMap::from([
                 ("url".to_owned(), GenericValue::Str(url.to_owned())),
-                ("status".to_string(), GenericValue::Number(status.into())),
+                ("status".to_string(), GenericValue::from(status)),
                 ("headers".to_owned(), diagnostic_headers(new_headers)),
                 (
                     "body".to_owned(),
@@ -452,7 +452,7 @@ pub async fn send_request_get_lua_compatible_response_json(
                 fatal: true,
                 ctx: BTreeMap::from([
                     ("url".to_owned(), GenericValue::Str(url.to_owned())),
-                    ("status".to_string(), GenericValue::Number(status.into())),
+                    ("status".to_string(), GenericValue::from(status)),
                     ("rust_error".to_owned(), GenericValue::Str(e.to_string())),
                     ("headers".to_owned(), diagnostic_headers(new_headers)),
                     (
@@ -468,18 +468,21 @@ pub async fn send_request_get_lua_compatible_response_json(
     log_trace!(len = body_len; "read body");
 
     if error_on_status && status != 200 {
+        let mut ctx = BTreeMap::from([
+            ("url".to_owned(), GenericValue::Str(url.to_owned())),
+            ("status".to_string(), GenericValue::from(status)),
+            ("headers".to_owned(), diagnostic_headers(new_headers)),
+        ]);
+        // Calldata has no float type: a body with a non-integer number cannot
+        // be carried, so the error keeps its status and says why the body is gone
+        match GenericValue::try_from(genvm_modules_interfaces::redact::redacted_json(&body)) {
+            Ok(body) => ctx.insert("body".to_owned(), body),
+            Err(e) => ctx.insert("body_error".to_owned(), GenericValue::Str(e.to_string())),
+        };
         return Err(ModuleError {
             causes: vec![common::ErrorKind::STATUS_NOT_OK.into()],
             fatal: true,
-            ctx: BTreeMap::from([
-                ("url".to_owned(), GenericValue::Str(url.to_owned())),
-                ("status".to_string(), GenericValue::Number(status.into())),
-                ("headers".to_owned(), diagnostic_headers(new_headers)),
-                (
-                    "body".to_owned(),
-                    genvm_modules_interfaces::redact::redacted_json(&body).into(),
-                ),
-            ]),
+            ctx,
         }
         .into());
     }

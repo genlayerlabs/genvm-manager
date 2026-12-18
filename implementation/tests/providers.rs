@@ -28,9 +28,9 @@ fn is_overloaded(e: &anyhow::Error) -> bool {
         return true;
     }
 
-    match e.ctx.get("status").and_then(|x| x.as_num()) {
+    match e.ctx.get("status").and_then(|x| x.as_i64()) {
         None => false,
-        Some(status) => [408, 503, 429, 504, 529].contains(&(status as i32)),
+        Some(status) => [408i64, 503, 429, 504, 529].contains(&status),
     }
 }
 
@@ -106,7 +106,7 @@ fn make_test_ctx() -> anyhow::Result<scripting::CtxPart> {
             host_data: genvm_modules_interfaces::HostData {
                 tx_id: "test_tx".to_owned(),
                 node_address: "test_node".to_owned(),
-                rest: serde_json::Map::new(),
+                rest: Default::default(),
             },
             gas_data: std::collections::BTreeMap::new(),
             initial_time_units_allocation: 0,
