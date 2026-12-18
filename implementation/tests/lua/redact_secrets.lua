@@ -5,7 +5,7 @@ local function host_data()
 		custom_plugin_data = {
 			plugin_config = { api_key_env_var = "SECRET", model = "visible-model" },
 		},
-		headers = { Authorization = "Bearer SECRET", ["X-Api-Key"] = "SECRET" },
+		headers = { Authorization = "Bearer SECRET", ["X-Api-Key"] = "SECRET", ["Proxy-AuthoriZation"] = "SECRET" },
 		max_tokens = 77,
 	}
 end

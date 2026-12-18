@@ -229,6 +229,8 @@ mod tests {
                 "Authorization": b"Bearer a-secret".to_vec(),
                 "proxy-authorization": b"Basic b-secret".to_vec(),
                 "X-Api-Key": b"c-secret".to_vec(),
+                "AuthoriZation-Extra": b"e-secret".to_vec(),
+                "Proxy-AuthoriZation": b"f-secret".to_vec(),
                 "accept": b"text/plain".to_vec(),
             },
         }))
@@ -240,6 +242,8 @@ mod tests {
         assert_eq!(headers["Authorization"], "<redacted>", "{serialized}");
         assert_eq!(headers["proxy-authorization"], "<redacted>", "{serialized}");
         assert_eq!(headers["X-Api-Key"], "<redacted>", "{serialized}");
+        assert_eq!(headers["AuthoriZation-Extra"], "<redacted>", "{serialized}");
+        assert_eq!(headers["Proxy-AuthoriZation"], "<redacted>", "{serialized}");
         assert!(headers["accept"].is_array(), "{serialized}");
 
         assert!(!serialized.to_string().contains("d-secret"), "{serialized}");

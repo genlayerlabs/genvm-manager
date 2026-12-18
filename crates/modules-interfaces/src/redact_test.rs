@@ -57,7 +57,14 @@ fn skips_other_names() {
 
 #[test]
 fn token_quantities_are_allowlisted() {
-    for k in ["max_tokens", "num_tokens", "token_count", "maxToken", "max_token", "tokenLimit"] {
+    for k in [
+        "max_tokens",
+        "num_tokens",
+        "token_count",
+        "maxToken",
+        "max_token",
+        "tokenLimit",
+    ] {
         assert!(!is_secret_key(k), "{k} must not match");
     }
 }
@@ -81,7 +88,10 @@ fn json_and_body_helpers() {
     let mut v = serde_json::json!({"access_token_used": "SECRET", "a": [{"X-Api-Key": "SECRET"}], "max_tokens": 5});
     redact_json(&mut v);
     let out = v.to_string();
-    assert!(!out.contains("SECRET") && out.contains("\"max_tokens\":5"), "{out}");
+    assert!(
+        !out.contains("SECRET") && out.contains("\"max_tokens\":5"),
+        "{out}"
+    );
 
     let body = br#"{"access_token":"SECRET","e":"x"}"#;
     let red = String::from_utf8(redact_body(body)).unwrap();
@@ -90,8 +100,12 @@ fn json_and_body_helpers() {
     assert_eq!(redact_body(br#"{"e":1}"#), br#"{"e":1}"#);
 
     assert!(!log_safe_body(body).to_string().contains("SECRET"));
-    assert!(log_safe_body(b"access_token=SECRET").to_string().contains("omitted"));
-    assert!(!log_safe_body(b"access_token=SECRET").to_string().contains("SECRET"));
+    assert!(log_safe_body(b"access_token=SECRET")
+        .to_string()
+        .contains("omitted"));
+    assert!(!log_safe_body(b"access_token=SECRET")
+        .to_string()
+        .contains("SECRET"));
 }
 
 #[test]
@@ -151,5 +165,28 @@ fn redacts_any_value_type() {
     assert_eq!(
         json(&v),
         r#"{"key":"<redacted>","secret":"<redacted>","token":"<redacted>"}"#
+    );
+}
+
+#[test]
+fn mixed_case_delimited_words_match() {
+    for k in [
+        "AuthoriZation",
+        "Proxy-AuthoriZation",
+        "X-API-KEY",
+        "SeCrEt",
+    ] {
+        assert!(is_secret_key(k), "{k} must match");
+    }
+}
+
+#[test]
+fn shape_keeps_structure_not_content() {
+    let v = serde_json::json!({"a": "SECRET", "b": [{"c": "SECRET", "n": 1}], "t": true});
+    let out = log_shape(&v).to_string();
+    assert!(!out.contains("SECRET"), "{out}");
+    assert!(
+        out.contains("\"n\":1") && out.contains("\"t\":true"),
+        "{out}"
     );
 }

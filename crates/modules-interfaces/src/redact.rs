@@ -16,7 +16,9 @@ const SECRET_COMPONENTS: &[&str] = &["key", "secret", "token", "authorization"];
 
 /// Words that, next to `token` and nothing else, make the key a quantity (`token_count`,
 /// `max_token`), not a credential. Anything longer (`access_token_used`) stays secret
-const QUANTITY_COMPONENTS: &[&str] = &["max", "min", "num", "count", "total", "limit", "used", "usage"];
+const QUANTITY_COMPONENTS: &[&str] = &[
+    "max", "min", "num", "count", "total", "limit", "used", "usage",
+];
 
 /// Splits a key on `_`, `-`, `.`, whitespace and camelCase boundaries, lowercasing each part
 ///
@@ -53,22 +55,35 @@ fn components(key: &str) -> Vec<String> {
     res
 }
 
-/// Whether the value stored under `key` must not be shown
-pub fn is_secret_key(key: &str) -> bool {
-    let parts = components(key);
+/// Splits a key on delimiters only, so that `AuthoriZation` stays one word
+fn delimited_components(key: &str) -> Vec<String> {
+    key.split(|c: char| !c.is_alphanumeric())
+        .filter(|p| !p.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
 
-    let is_quantity = match parts.as_slice() {
+fn parts_are_secret(parts: &[String]) -> bool {
+    let is_quantity = match parts {
         [a, b] => {
             (a == "token" && QUANTITY_COMPONENTS.contains(&b.as_str()))
                 || (b == "token" && QUANTITY_COMPONENTS.contains(&a.as_str()))
         }
         _ => false,
     };
-    if is_quantity {
-        return false;
-    }
 
-    parts.iter().any(|p| SECRET_COMPONENTS.contains(&p.as_str()))
+    !is_quantity
+        && parts
+            .iter()
+            .any(|p| SECRET_COMPONENTS.contains(&p.as_str()))
+}
+
+/// Whether the value stored under `key` must not be shown
+///
+/// The key is checked split on delimiters alone, which is case-insensitive whatever
+/// the casing, and split on camelCase as well
+pub fn is_secret_key(key: &str) -> bool {
+    parts_are_secret(&delimited_components(key)) || parts_are_secret(&components(key))
 }
 
 /// Redacts, in place, every entry of `map` (and of maps nested in it) whose key is secret
@@ -115,6 +130,34 @@ pub fn redacted_json(value: &serde_json::Value) -> serde_json::Value {
     let mut res = value.clone();
     redact_json(&mut res);
     res
+}
+
+/// A redacted JSON copy of anything serializable, for diagnostics
+pub fn redacted_serialize<T: serde::Serialize + ?Sized>(value: &T) -> serde_json::Value {
+    match serde_json::to_value(value) {
+        Ok(mut json) => {
+            redact_json(&mut json);
+            json
+        }
+        Err(_) => serde_json::Value::String("<unserializable>".to_owned()),
+    }
+}
+
+/// The structure of `value` without its content, for provider output nobody inspected
+///
+/// Keys (redacted ones included) and the kind of each leaf survive; strings are reduced to
+/// their size, so nothing a provider chose to say reaches a log
+pub fn log_shape(value: &serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+
+    match value {
+        Value::String(s) => Value::String(format!("<{} bytes>", s.len())),
+        Value::Array(items) => Value::Array(items.iter().map(log_shape).collect()),
+        Value::Object(map) => {
+            Value::Object(map.iter().map(|(k, v)| (k.clone(), log_shape(v))).collect())
+        }
+        other => other.clone(),
+    }
 }
 
 /// A diagnostic copy of an HTTP body: redacted if it is JSON, otherwise unchanged

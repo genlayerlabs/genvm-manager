@@ -386,7 +386,7 @@ pub async fn send_request_get_lua_compatible_response_bytes(
     };
 
     metrics.rx_bytes.add(body.len() as u64);
-    log_trace!(body:serde = genvm_modules_interfaces::redact::log_safe_body(&body), len = body.len(); "read body");
+    log_trace!(len = body.len(); "read body");
 
     if error_on_status && status != 200 {
         return Err(ModuleError {
@@ -443,6 +443,7 @@ pub async fn send_request_get_lua_compatible_response_json(
     };
 
     metrics.rx_bytes.add(body.len() as u64);
+    let body_len = body.len();
     let body: serde_json::Value = match serde_json::from_slice(&body) {
         Ok(body) => body,
         Err(e) => {
@@ -464,7 +465,7 @@ pub async fn send_request_get_lua_compatible_response_json(
         }
     };
 
-    log_trace!(body:serde = genvm_modules_interfaces::redact::redacted_json(&body); "read body");
+    log_trace!(len = body_len; "read body");
 
     if error_on_status && status != 200 {
         return Err(ModuleError {
