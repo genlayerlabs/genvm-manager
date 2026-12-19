@@ -20,7 +20,7 @@ fn test_ctx(retention: &str, permits: usize) -> Ctx {
     }
 }
 
-async fn test_app_ctx() -> sync::DArc<crate::manager::AppContext> {
+pub(in crate::manager) async fn test_app_ctx() -> sync::DArc<crate::manager::AppContext> {
     test_app_ctx_with("dev".into()).await
 }
 

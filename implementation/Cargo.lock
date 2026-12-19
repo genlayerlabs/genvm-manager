@@ -1018,6 +1018,7 @@ dependencies = [
  "serde_json",
  "sha3 0.12.0",
  "signal-hook",
+ "subtle",
  "sysinfo",
  "thiserror",
  "tokio",

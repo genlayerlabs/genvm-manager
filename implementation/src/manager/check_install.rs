@@ -53,6 +53,7 @@ pub fn run(cli: &CliArgs, args: &Args) -> Result<()> {
 
         let mut command = std::process::Command::new(&genvm);
         command
+            .env_remove(super::auth::TOKEN_ENV)
             .arg("check")
             .arg("--defined-forks")
             .arg(&defined_forks);
