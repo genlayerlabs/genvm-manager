@@ -11,8 +11,9 @@ protocol is reachable wherever that listener is: over the unix socket when the
 manager runs with ``--socket``, over TCP when it runs with ``--host``/``--port``.
 There is no separate address to configure.
 
-No authentication: the manager assumes a trusted deployment (unix socket or
-loopback); do not expose this listener beyond the machine boundary.
+When ``GVM_MANAGER_AUTH_TOKEN`` is set and non-empty, include the bearer token
+on each upgrade as described in :doc:`manager-api`. Authentication happens
+before the upgrade and leaves the socket frames unchanged
 
 .. toctree::
    :hidden:

@@ -288,6 +288,7 @@ pub async fn detect_major_spec(
     genvm_path.push("genvm");
 
     let mut proc = tokio::process::Command::new(&genvm_path)
+        .env_remove(super::auth::TOKEN_ENV)
         .arg("parse-version-pattern")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())

@@ -1989,6 +1989,7 @@ fn build_genvm_command(
     log_write_fd: &std::os::unix::io::OwnedFd,
 ) -> tokio::process::Command {
     let mut proc = tokio::process::Command::new(command_path);
+    proc.env_remove(super::auth::TOKEN_ENV);
 
     proc.stdin(std::process::Stdio::piped());
     configure_log_pipe(&mut proc, log_write_fd);
@@ -2928,4 +2929,4 @@ async fn run_genvm_process(
 
 #[cfg(test)]
 #[path = "run_test.rs"]
-mod tests;
+pub(super) mod tests;
