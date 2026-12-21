@@ -15,6 +15,7 @@ use axum::{
 
 use crate::common;
 
+mod auth;
 mod cgroup;
 pub mod chainforks;
 mod check_install;
@@ -23,6 +24,8 @@ mod handlers;
 pub mod modules;
 mod run;
 mod socket;
+#[cfg(test)]
+mod test_support;
 mod versioning;
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -339,7 +342,7 @@ fn detect_version_forks(
     Ok(ctx.ver_ctx.active_forks(network, timestamp)?)
 }
 
-fn create_router(app_ctx: sync::DArc<AppContext>) -> Router {
+fn create_router(app_ctx: sync::DArc<AppContext>, token: Option<auth::Token>) -> Router {
     // NOTE: when changing routes, also update docs/website/src/impl-spec/appendix/manager-api.yaml
     Router::new()
         .route(
@@ -361,12 +364,8 @@ fn create_router(app_ctx: sync::DArc<AppContext>) -> Router {
             "/module/start",
             post(
                 |State(ctx): State<sync::DArc<AppContext>>,
-                 body: Bytes| async move {
-                    let body = match parse_json_body(body) {
-                        Ok(body) => body,
-                        Err(error) => return bad_request(error),
-                    };
-                    unwrap_all_anyhow(handlers::handle_module_start(ctx, body).await)
+                 req: modules::StartRequest| async move {
+                    unwrap_all_anyhow(handlers::handle_module_start(ctx, req).await)
                 },
             ),
         )
@@ -387,12 +386,8 @@ fn create_router(app_ctx: sync::DArc<AppContext>) -> Router {
             "/module/restart",
             post(
                 |State(ctx): State<sync::DArc<AppContext>>,
-                 body: Bytes| async move {
-                    let body = match parse_json_body(body) {
-                        Ok(body) => body,
-                        Err(error) => return bad_request(error),
-                    };
-                    unwrap_all_anyhow(handlers::handle_module_restart(ctx, body).await)
+                 req: modules::StartRequest| async move {
+                    unwrap_all_anyhow(handlers::handle_module_restart(ctx, req).await)
                 },
             ),
         )
@@ -495,6 +490,7 @@ fn create_router(app_ctx: sync::DArc<AppContext>) -> Router {
         // Contract code and calldata routinely exceed the default cap, and an
         // exceeded cap answers with a plain-text 413 rather than our error shape.
         .layer(axum::extract::DefaultBodyLimit::disable())
+        .layer(axum::middleware::from_fn_with_state(token, auth::authenticate))
         .with_state(app_ctx)
 }
 
@@ -502,6 +498,7 @@ async fn run_http_server(
     cancel: Arc<cancellation::Token>,
     config: sync::DArc<Config>,
     args: &CliArgs,
+    auth_token: Option<auth::Token>,
 ) -> Result<()> {
     let app_ctx = sync::DArc::new(AppContext {
         cancel: cancel.clone(),
@@ -513,7 +510,8 @@ async fn run_http_server(
 
     run::start_service(app_ctx.gep(|x| &x.run_ctx), cancel.clone()).await?;
 
-    let routes = create_router(app_ctx);
+    log_info!(authenticated = auth_token.is_some(); "manager HTTP authentication");
+    let routes = create_router(app_ctx, auth_token);
 
     let cancellation = cancel.clone();
 
@@ -562,19 +560,15 @@ async fn run_http_server(
     Ok(())
 }
 
-async fn main_loop(
-    cancel: Arc<cancellation::Token>,
-    args: &CliArgs,
-    config: sync::DArc<Config>,
-) -> Result<()> {
-    run_http_server(cancel, config, args).await
-}
-
 pub fn entrypoint(args: CliArgs) -> Result<()> {
+    // Before check-install, which spawns executors but does not need the token to be valid
+    let auth_token = auth::Token::take_from_env();
+
     if let Some(SubCommand::CheckInstall(ci)) = &args.command {
         return check_install::run(&args, ci);
     }
 
+    let auth_token = auth_token?;
     let config: sync::DArc<Config> = sync::DArc::new(args.load_config()?);
 
     config.base.setup_logging(std::io::stdout())?;
@@ -583,7 +577,7 @@ pub fn entrypoint(args: CliArgs) -> Result<()> {
 
     let token = common::setup_cancels(&runtime, args.die_with_parent)?;
 
-    runtime.block_on(main_loop(token, &args, config))?;
+    runtime.block_on(run_http_server(token, config, &args, auth_token))?;
 
     Ok(())
 }

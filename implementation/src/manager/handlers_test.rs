@@ -1,19 +1,20 @@
 use super::*;
 
 #[test]
-fn availability_check_resolves_the_key_from_the_environment() {
-    // callers send `${ENV[NAME]}` rather than the secret itself; an unresolved
-    // one expands to an empty string instead of failing, so every provider
-    // would silently report itself unavailable
-    let path = std::env::var("PATH").unwrap();
-
-    let backend = build_check_backend(&LlmProviderConfig {
-        host: "http://127.0.0.1:0".to_owned(),
+fn availability_check_treats_provider_fields_as_literals() {
+    let config = LlmProviderConfig {
+        host: "https://example.org/${exeDir}".to_owned(),
         provider: llm::config::Provider::OpenaiCompatible,
-        model: "some-model".to_owned(),
+        model: "${genvmVersion}".to_owned(),
         key: "${ENV[PATH]}".to_owned(),
-    })
-    .unwrap();
+    };
+    let backend = build_check_backend(&config).unwrap();
 
-    assert_eq!(backend.key, path);
+    assert_eq!(backend.key, config.key);
+    assert_eq!(backend.host, config.host);
+    assert!(
+        backend.script_config.models.contains_key(&config.model),
+        "{:?}",
+        backend.script_config.models
+    );
 }
