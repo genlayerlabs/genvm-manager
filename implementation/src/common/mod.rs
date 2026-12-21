@@ -10,6 +10,9 @@ use anyhow::{Context, Result};
 
 use crate::scripting;
 
+pub mod proxy;
+pub mod token;
+
 #[allow(non_camel_case_types, dead_code)]
 pub enum ErrorKind {
     STATUS_NOT_OK,
@@ -18,6 +21,7 @@ pub enum ErrorKind {
     DESERIALIZING,
     ABSENT_HEADER,
     ADDRESS_FORBIDDEN,
+    PROXY_UNAVAILABLE,
     Other(String),
 }
 
@@ -41,6 +45,7 @@ impl ErrorKind {
             ErrorKind::DESERIALIZING => "DESERIALIZING".to_owned(),
             ErrorKind::ABSENT_HEADER => "ABSENT_HEADER".to_owned(),
             ErrorKind::ADDRESS_FORBIDDEN => "ADDRESS_FORBIDDEN".to_owned(),
+            ErrorKind::PROXY_UNAVAILABLE => "PROXY_UNAVAILABLE".to_owned(),
             ErrorKind::Other(str) => str.clone(),
         }
     }
@@ -1028,15 +1033,33 @@ impl std::error::Error for SchemeDowngrade {}
 /// [`FilteringResolver`]) and whose redirect policy rejects non-routable
 /// IP-literal hops (see [`redirect_policy`]). For contract-controlled web URLs.
 pub fn create_client_filtered() -> anyhow::Result<reqwest::Client> {
-    create_client_filtered_with_tlds(&[])
+    create_client_filtered_with(FilteredClientConfig::default())
 }
 
-pub fn create_client_filtered_with_tlds(extra_tld: &[Box<str>]) -> anyhow::Result<reqwest::Client> {
-    base_client_builder()
-        .dns_resolver(Arc::new(FilteringResolver::new()?))
-        .redirect(redirect_policy_with_tlds(extra_tld))
-        .build()
-        .map_err(Into::into)
+#[derive(Default, Clone)]
+pub struct FilteredClientConfig<'a> {
+    pub extra_tld: &'a [Box<str>],
+    /// Resolves names and filters addresses in place of [`FilteringResolver`]
+    pub proxy: Option<proxy::Endpoint>,
+}
+
+pub fn create_client_filtered_with(
+    config: FilteredClientConfig<'_>,
+) -> anyhow::Result<reqwest::Client> {
+    let builder = base_client_builder().redirect(redirect_policy_with_tlds(config.extra_tld));
+    let builder = match config.proxy {
+        Some(ref proxy) => proxy.apply(builder)?,
+        None => {
+            let builder = builder.dns_resolver(Arc::new(FilteringResolver::new()?));
+            // It would resolve names past the filter
+            if proxy::env_is_socks() {
+                builder.no_proxy()
+            } else {
+                builder
+            }
+        }
+    };
+    builder.build().map_err(Into::into)
 }
 
 pub fn setup_cancels(

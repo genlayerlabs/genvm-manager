@@ -66,12 +66,12 @@ pub fn anyhow_to_lua_error(e: anyhow::Error) -> mlua::Error {
     }
 }
 
-/// `web_extra_tld`: enables the web DNS/redirect policy with these extra TLDs.
+/// `web`: enables the web DNS/redirect policy for contract requests
 pub fn create_ctx_part(
     hello: &Arc<genvm_modules_interfaces::GenVMHello>,
     base_config: &sync::DArc<common::ModuleBaseConfig>,
     metrics: sync::DArc<Metrics>,
-    web_extra_tld: Option<&[Box<str>]>,
+    web: Option<common::FilteredClientConfig<'_>>,
 ) -> anyhow::Result<ctx::CtxPart> {
     let mut sign_vars = BTreeMap::new();
 
@@ -87,8 +87,9 @@ pub fn create_ctx_part(
     }
 
     let client_unfiltered = common::create_client_unfiltered()?;
-    let client = if let Some(extra_tld) = web_extra_tld {
-        common::create_client_filtered_with_tlds(extra_tld)?
+    let proxy = web.as_ref().and_then(|web| web.proxy.clone());
+    let client = if let Some(web) = web {
+        common::create_client_filtered_with(web)?
     } else {
         client_unfiltered.clone()
     };
@@ -97,6 +98,7 @@ pub fn create_ctx_part(
         hello: hello.clone(),
         client,
         client_unfiltered,
+        proxy,
         node_address: hello.host_data.node_address.clone(),
         sign_vars,
         sign_headers: base_config.signer_headers.clone(),
@@ -259,9 +261,12 @@ pub struct ResponseJSON {
 
 /// Map a failed `send()` to a module error. A request rejected because the
 /// filtering resolver dropped every resolved address (SSRF guard) becomes a
-/// **non-fatal** `ADDRESS_FORBIDDEN`; redirect policy errors retain their cause.
+/// **non-fatal** `ADDRESS_FORBIDDEN`, and so does one the proxy refused; redirect
+/// policy errors retain their cause. A broken proxy is `PROXY_UNAVAILABLE`.
 /// Other failures become fatal `SENDING_REQUEST` errors.
 fn map_send_error(url: &str, err: reqwest::Error) -> anyhow::Error {
+    use common::proxy::Fault;
+
     let mut source: Option<&(dyn std::error::Error + 'static)> = Some(&err);
     while let Some(error) = source {
         if let Some(module_err) = error.downcast_ref::<ModuleError>() {
@@ -269,17 +274,25 @@ fn map_send_error(url: &str, err: reqwest::Error) -> anyhow::Error {
         }
         source = error.source();
     }
-    let (causes, fatal) = if common::is_no_routable_address(&err) {
-        (vec![common::ErrorKind::ADDRESS_FORBIDDEN.into()], false)
-    } else {
-        (vec![common::ErrorKind::SENDING_REQUEST.into()], true)
+    let proxy_fault = common::proxy::fault(&err);
+    let (cause, fatal) = match &proxy_fault {
+        Some(Fault::Proxy(_)) => (common::ErrorKind::PROXY_UNAVAILABLE, true),
+        Some(Fault::Forbidden) => (common::ErrorKind::ADDRESS_FORBIDDEN, false),
+        None if common::is_no_routable_address(&err) => {
+            (common::ErrorKind::ADDRESS_FORBIDDEN, false)
+        }
+        Some(Fault::Destination) | None => (common::ErrorKind::SENDING_REQUEST, true),
     };
+    let causes = vec![cause.into()];
     let mut ctx = BTreeMap::from([
         ("url".to_owned(), GenericValue::Str(url.to_owned())),
         ("rust_error".to_owned(), GenericValue::Str(err.to_string())),
     ]);
     if err.is_timeout() {
         ctx.insert("timed_out".to_owned(), GenericValue::Bool(true));
+    }
+    if let Some(Fault::Proxy(error)) = proxy_fault {
+        ctx.insert("proxy_error".to_owned(), GenericValue::Str(error));
     }
     ModuleError { causes, fatal, ctx }.into()
 }

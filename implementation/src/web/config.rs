@@ -2,6 +2,7 @@ use serde::Serialize;
 use serde_derive::Deserialize;
 
 use crate::common;
+pub use crate::common::token::Token;
 
 fn default_json_null() -> serde_json::Value {
     serde_json::Value::Null
@@ -9,42 +10,6 @@ fn default_json_null() -> serde_json::Value {
 
 fn default_max_wait_after_loaded() -> common::Timeout {
     common::Timeout::from_secs(60)
-}
-
-/// Bearer token for a webdriver sidecar; empty means none. Never serialized or printed
-#[derive(Default, Clone, PartialEq, Eq)]
-pub struct Token(String);
-
-impl Token {
-    pub fn new(token: impl Into<String>) -> Result<Self, InvalidToken> {
-        let token = token.into();
-        if token.bytes().all(|b| b.is_ascii_graphic()) {
-            Ok(Self(token))
-        } else {
-            Err(InvalidToken)
-        }
-    }
-
-    pub fn get(&self) -> Option<&str> {
-        (!self.0.is_empty()).then_some(self.0.as_str())
-    }
-}
-
-impl std::fmt::Debug for Token {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Token(<redacted>)")
-    }
-}
-
-#[derive(Debug, thiserror::Error)]
-#[error("webdriver token must consist of printable ASCII characters without spaces")]
-pub struct InvalidToken;
-
-impl<'de> serde::Deserialize<'de> for Token {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let token: String = serde::Deserialize::deserialize(deserializer)?;
-        Self::new(token).map_err(serde::de::Error::custom)
-    }
 }
 
 /// One webdriver sidecar. Serializes as its bare URL, so the token never reaches
@@ -168,6 +133,19 @@ pub struct Config {
     pub extra_tld: Vec<Box<str>>,
     pub always_allow_hosts: Vec<Box<str>>,
 
+    /// Proxy for contract requests, except to `always_allow_hosts`. It must refuse
+    /// addresses that are not globally routable: this module no longer sees them
+    #[serde(
+        default,
+        skip_serializing,
+        deserialize_with = "common::proxy::deserialize_optional"
+    )]
+    pub proxy_url: Option<common::proxy::Url>,
+
+    /// SOCKS5 password for `proxy_url`; the webdriver's proxy takes its bearer tokens
+    #[serde(default, skip_serializing)]
+    pub proxy_token: Token,
+
     #[serde(default = "default_json_null")]
     pub meta: serde_json::Value,
 
@@ -181,6 +159,19 @@ pub struct Config {
 
     #[serde(flatten)]
     pub mod_base: common::ModuleBaseConfig,
+}
+
+impl Config {
+    pub fn client_config(
+        &self,
+    ) -> Result<common::FilteredClientConfig<'_>, common::proxy::TokenTooLong> {
+        let proxy = self.proxy_url.clone();
+        let proxy = proxy.map(|url| common::proxy::Endpoint::new(url, self.proxy_token.clone()));
+        Ok(common::FilteredClientConfig {
+            extra_tld: &self.extra_tld,
+            proxy: proxy.transpose()?,
+        })
+    }
 }
 
 #[cfg(test)]

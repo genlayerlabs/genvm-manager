@@ -43,13 +43,15 @@ fn shipped_web_config_with(vars: &[(&str, &str)]) -> crate::web::config::Config 
 }
 
 #[test]
-fn the_shipped_web_config_takes_the_webdriver_token_from_env() {
+fn the_shipped_web_config_takes_the_sidecar_tokens_from_env() {
     let config = shipped_web_config_with(&[("ENV[GENVM_WEBDRIVER_TOKEN]", "env-secret")]);
     assert_eq!(config.webdriver_token.get(), Some("env-secret"));
+    assert_eq!(config.proxy_token.get(), Some("env-secret"));
 }
 
 #[test]
-fn the_shipped_web_config_sends_no_webdriver_token_when_env_is_unset() {
+fn the_shipped_web_config_sends_no_sidecar_tokens_when_env_is_unset() {
     let config = shipped_web_config_with(&[]);
     assert_eq!(config.webdriver_token.get(), None);
+    assert_eq!(config.proxy_token.get(), None);
 }

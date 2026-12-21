@@ -275,6 +275,19 @@
             "items": { "type": "string" },
             "description": "hosts for which all ports are allowed"
           },
+          "proxy_url": {
+            "type": ["string", "null"],
+            "pattern": "^(socks5h://[^@/]+:[0-9]+/?)?$",
+            "default": "",
+            "description": "SOCKS5 proxy with remote DNS for contract requests, except to `always_allow_hosts`. It must refuse addresses that are not globally routable. Empty connects directly",
+            "examples": ["socks5h://egress-proxy:1080"]
+          },
+          "proxy_token": {
+            "type": "string",
+            "default": "",
+            "description": "SOCKS5 password for `proxy_url`, at most 128 characters; empty logs in without one",
+            "examples": ["${ENV[GENVM_WEBDRIVER_TOKEN]}"]
+          },
           "max_wait_after_loaded": {
             "$ref": "#/definitions/timeout",
             "description": "upper bound for `post_load_wait` requested by contracts; larger values are clamped (with a warning). Defaults to 60s"

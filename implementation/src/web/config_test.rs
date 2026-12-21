@@ -127,3 +127,60 @@ fn token_debug_is_redacted() {
     let token = Token::new("a-secret").unwrap();
     assert!(!format!("{token:?}").contains("a-secret"));
 }
+
+fn proxy(url: serde_json::Value) -> anyhow::Result<Config> {
+    parse(serde_json::json!({ "webdriver_host": "http://a:4444", "proxy_url": url }))
+}
+
+#[test]
+fn proxy_url_is_optional() {
+    let absent = parse(serde_json::json!({ "webdriver_host": "http://a:4444" })).unwrap();
+    assert!(absent.proxy_url.is_none());
+    assert!(proxy(serde_json::json!("")).unwrap().proxy_url.is_none());
+    assert!(proxy(serde_json::Value::Null).unwrap().proxy_url.is_none());
+}
+
+#[test]
+fn proxy_url_accepts_only_remote_dns_socks5_with_a_port() {
+    for url in [
+        "socks5h://proxy_1.internal:1080",
+        "socks5h://127.0.0.1:1080/",
+        "socks5h://[::1]:1080",
+    ] {
+        assert!(proxy(serde_json::json!(url)).unwrap().proxy_url.is_some());
+    }
+    for url in [
+        "socks5://proxy:1080",
+        "http://proxy:1080",
+        "proxy:1080",
+        "socks5h://proxy",
+        "socks5h://proxy:0",
+        "socks5h://:1080",
+        "socks5h://proxy:1080/path",
+        "socks5h://user:password@proxy:1080",
+        // `reqwest` would ignore these and connect directly
+        "socks5h://{proxy}:1080",
+        "socks5h://pr\u{f6}xy:1080",
+        "socks5h://a%20b:1080",
+        "socks5h://[proxy]:1080",
+    ] {
+        assert!(proxy(serde_json::json!(url)).is_err(), "{url}");
+    }
+}
+
+#[test]
+fn an_overlong_proxy_token_matters_only_with_a_proxy() {
+    let with = |proxy: &str, length| {
+        parse(serde_json::json!({
+            "webdriver_host": "http://a:4444",
+            "proxy_url": proxy,
+            "proxy_token": "t".repeat(length),
+        }))
+        .unwrap()
+        .client_config()
+        .is_ok()
+    };
+    assert!(with("", 129));
+    assert!(with("socks5h://proxy:1080", 128));
+    assert!(!with("socks5h://proxy:1080", 129));
+}

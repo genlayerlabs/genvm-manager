@@ -7,6 +7,7 @@ import { Auth } from './auth.ts';
 import * as chromeBrowser from './browser/chrome.ts';
 import { isBrowserFailure } from './browser/index.ts';
 import { abortable, disconnectSignal } from './cancellation.ts';
+import { startSharedEgressProxy } from './egress-proxy.ts';
 import {
 	renderPageWithBrowser,
 	statusIsGood,
@@ -369,6 +370,8 @@ const port = parseInt(options.port);
 
 import * as proc from 'process';
 import { log } from 'console';
+
+await startSharedEgressProxy(auth);
 
 server.listen(port, () => {
 	logger.log('info', 'server started', {
