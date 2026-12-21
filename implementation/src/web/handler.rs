@@ -3,6 +3,7 @@ use crate::{common, scripting};
 
 use genvm_common::*;
 
+use anyhow::Context as _;
 use genvm_modules_interfaces::web::{self as web_iface, RenderAnswer};
 use mlua::LuaSerdeExt;
 use std::sync::Arc;
@@ -13,10 +14,20 @@ type VmGuard = scripting::pool::PoolGuard<ctx::VMData, Arc<ctx::CtxPart>, WebSub
 pub struct Inner {
     user_vm: VmGuard,
 
-    _ctx: Arc<ctx::CtxPart>,
+    ctx: Arc<ctx::CtxPart>,
     ctx_val: mlua::Value,
 
     max_wait_after_loaded: std::time::Duration,
+    max_websocket_receive_timeout: std::time::Duration,
+    metrics: sync::DArc<scripting::Metrics>,
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        // The pooled Lua VM keeps its own reference to `ctx` until it collects
+        // garbage, so dropping ours would leave the sockets open
+        self.ctx.sockets.clear();
+    }
 }
 
 struct Handler(Arc<Inner>);
@@ -82,6 +93,57 @@ impl common::MessageHandler<web_iface::Message, RenderAnswer> for Handler {
 
                 Ok(res)
             }
+            web_iface::Message::WebSocketConnect(payload) => {
+                let vm = &self.0.user_vm.vm;
+
+                let connect = self
+                    .0
+                    .user_vm
+                    .data
+                    .websocket_connect
+                    .as_ref()
+                    .context("web script does not define `WebSocketConnect`")?;
+                let payload = vm.to_value_with(&payload, scripting::DEFAULT_LUA_SER_OPTIONS)?;
+                let res: mlua::Value = self
+                    .0
+                    .user_vm
+                    .call_fn(connect, (self.0.ctx_val.clone(), payload))
+                    .await?;
+
+                Ok(RenderAnswer::WebSocket(vm.from_value(res)?))
+            }
+            web_iface::Message::WebSocketSend(payload) => {
+                self.0.ctx.sockets.send(payload, &self.0.metrics).await?;
+                Ok(RenderAnswer::Done)
+            }
+            web_iface::Message::WebSocketReceive(payload, size_limit) => {
+                let requested = std::time::Duration::from_millis(payload.timeout_ms);
+                let timeout = requested.min(self.0.max_websocket_receive_timeout);
+                if timeout < requested {
+                    log_warn!(
+                        @user,
+                        requested = requested.as_secs_f64(),
+                        max = timeout.as_secs_f64();
+                        "websocket receive timeout clamped to maximum"
+                    );
+                }
+                let message = self
+                    .0
+                    .ctx
+                    .sockets
+                    .receive(
+                        payload.socket,
+                        timeout,
+                        size_limit as usize,
+                        &self.0.metrics,
+                    )
+                    .await?;
+                Ok(RenderAnswer::WebSocketMessage(message))
+            }
+            web_iface::Message::WebSocketClose(payload) => {
+                self.0.ctx.sockets.close(payload.socket).await;
+                Ok(RenderAnswer::Done)
+            }
         }
     }
 
@@ -127,9 +189,11 @@ impl common::MessageHandlerProvider<genvm_modules_interfaces::web::Message, Rend
 
         Ok(Handler(Arc::new(Inner {
             user_vm,
-            _ctx: handler_ctx,
+            ctx: handler_ctx,
             ctx_val,
             max_wait_after_loaded: self.config.max_wait_after_loaded.to_duration(),
+            max_websocket_receive_timeout: self.config.max_websocket_receive_timeout.to_duration(),
+            metrics: ctx.gep(|x| &*x.scripting.metrics),
         })))
     }
 }

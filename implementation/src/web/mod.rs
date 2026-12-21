@@ -12,6 +12,7 @@ pub(crate) mod config;
 mod ctx;
 pub(crate) mod domains;
 mod handler;
+mod websocket;
 
 #[derive(serde::Serialize, Debug, Default)]
 pub(crate) struct Metrics {
@@ -70,8 +71,14 @@ pub async fn create_web_module(
                     // get functions populated by script
                     let render: mlua::Function = vm.globals().get("Render")?;
                     let request: mlua::Function = vm.globals().get("Request")?;
+                    let websocket_connect: Option<mlua::Function> =
+                        vm.globals().get("WebSocketConnect")?;
 
-                    Ok(ctx::VMData { render, request })
+                    Ok(ctx::VMData {
+                        render,
+                        request,
+                        websocket_connect,
+                    })
                 },
                 Box::new(
                     move |vm: &mlua::Lua,
@@ -80,7 +87,7 @@ pub async fn create_web_module(
                         let scripting = sub_ctx.gep(|x| &x.scripting);
                         scripting::setup_lua_default_ctx(scripting, vm, table)?;
 
-                        let ctx = Arc::new(ctx::CtxPart {});
+                        let ctx = Arc::new(ctx::CtxPart::default());
 
                         table.set("__ctx_web", vm.create_userdata(ctx.clone())?)?;
 

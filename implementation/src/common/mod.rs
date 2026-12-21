@@ -1039,6 +1039,19 @@ pub fn create_client_filtered_with_tlds(extra_tld: &[Box<str>]) -> anyhow::Resul
         .map_err(Into::into)
 }
 
+/// Client for a WebSocket handshake. It never negotiates HTTP/2, which has no
+/// `Upgrade`, and never follows redirects, as browsers do not. `unfiltered`
+/// skips the SSRF guard of [`create_client_filtered`]
+pub fn create_websocket_client(unfiltered: bool) -> anyhow::Result<reqwest::Client> {
+    let mut builder = base_client_builder()
+        .http1_only()
+        .redirect(reqwest::redirect::Policy::none());
+    if !unfiltered {
+        builder = builder.dns_resolver(Arc::new(FilteringResolver::new()?));
+    }
+    builder.build().map_err(Into::into)
+}
+
 pub fn setup_cancels(
     rt: &tokio::runtime::Runtime,
     die_with_parent: bool,

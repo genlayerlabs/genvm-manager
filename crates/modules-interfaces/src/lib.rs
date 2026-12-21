@@ -784,10 +784,66 @@ pub mod web {
         pub sign: bool,
     }
 
+    /// Payload for WebSocketConnect operations.
+    #[derive(Clone, PartialEq, Serialize, Deserialize, Encode, Decode, Debug)]
+    pub struct WebSocketConnectPayload {
+        pub url: String,
+        pub headers: BTreeMap<String, bytes::Bytes>,
+        /// Subprotocols to offer, most preferred first
+        pub protocols: Vec<String>,
+    }
+
+    /// An open WebSocket. `socket` is valid only on the connection that opened it.
+    #[derive(Clone, PartialEq, Serialize, Deserialize, Encode, Decode, Debug)]
+    pub struct WebSocket {
+        pub socket: u64,
+        /// Subprotocol the server chose
+        pub protocol: Option<String>,
+    }
+
+    #[derive(Clone, PartialEq, Serialize, Deserialize, Encode, Decode, Debug)]
+    pub enum WebSocketMessage {
+        #[serde(rename = "text")]
+        #[calldata(rename = "text")]
+        Text(String),
+        #[serde(rename = "binary", with = "serde_bytes")]
+        #[calldata(
+            rename = "binary",
+            serialize_with = ::genlayer_calldata::codec::as_bytes::serialize,
+            deserialize_with = ::genlayer_calldata::codec::as_bytes::deserialize,
+        )]
+        Binary(Vec<u8>),
+    }
+
+    /// Payload for WebSocketSend operations.
+    #[derive(Clone, PartialEq, Serialize, Deserialize, Encode, Decode, Debug)]
+    pub struct WebSocketSendPayload {
+        pub socket: u64,
+        pub message: WebSocketMessage,
+    }
+
+    /// Payload for WebSocketReceive operations.
+    #[derive(Clone, PartialEq, Serialize, Deserialize, Encode, Decode, Debug)]
+    pub struct WebSocketReceivePayload {
+        pub socket: u64,
+        pub timeout_ms: u64,
+    }
+
+    /// Payload for WebSocketClose operations.
+    #[derive(Clone, PartialEq, Serialize, Deserialize, Encode, Decode, Debug)]
+    pub struct WebSocketClosePayload {
+        pub socket: u64,
+    }
+
     #[derive(Serialize, Deserialize, genlayer_calldata::Encode, genlayer_calldata::Decode)]
     pub enum Message {
         Render(RenderPayload, u32),
         Request(RequestPayload, u32),
+        WebSocketConnect(WebSocketConnectPayload),
+        WebSocketSend(WebSocketSendPayload),
+        WebSocketReceive(WebSocketReceivePayload, u32),
+        /// Closing a socket that is already closed succeeds
+        WebSocketClose(WebSocketClosePayload),
     }
 
     #[derive(Serialize, Deserialize, genlayer_calldata::Encode, genlayer_calldata::Decode)]
@@ -805,6 +861,15 @@ pub mod web {
             deserialize_with = ::genlayer_calldata::codec::as_bytes::deserialize,
         )]
         Image(Vec<u8>),
+        #[serde(rename = "websocket")]
+        #[calldata(rename = "websocket")]
+        WebSocket(WebSocket),
+        #[serde(rename = "message")]
+        #[calldata(rename = "message")]
+        WebSocketMessage(WebSocketMessage),
+        #[serde(rename = "done")]
+        #[calldata(rename = "done")]
+        Done,
     }
 }
 

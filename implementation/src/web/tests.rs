@@ -8,6 +8,9 @@ use tokio::io::AsyncWriteExt as _;
 #[path = "cancellation_test.rs"]
 mod cancellation;
 
+#[path = "websocket_test.rs"]
+mod websocket;
+
 type TestVM = scripting::UserVM<ctx::VMData, Arc<ctx::CtxPart>, WebSubContext>;
 
 /// Absolute path of `<repo>/<rel>`. Tests run with the crate
@@ -196,6 +199,7 @@ fn test_config_webdrivers(
         always_allow_hosts: Vec::new(),
         meta: serde_json::Value::Null,
         max_wait_after_loaded: common::Timeout::from_secs(60),
+        max_websocket_receive_timeout: common::Timeout::from_secs(60),
         base: BaseConfig {
             threads: 0,
             blocking_threads: 0,
@@ -229,14 +233,18 @@ async fn create_test_vm(config: &sync::DArc<config::Config>) -> TestVM {
             let render: mlua::Function = vm.globals().get("Render")?;
             let request: mlua::Function = vm.globals().get("Request")?;
 
-            Ok(ctx::VMData { render, request })
+            Ok(ctx::VMData {
+                render,
+                request,
+                websocket_connect: None,
+            })
         },
         Box::new(
             move |vm: &mlua::Lua, table: &mlua::Table, sub_ctx: &sync::DArc<WebSubContext>| {
                 let scripting = sub_ctx.gep(|x| &x.scripting);
                 scripting::setup_lua_default_ctx(scripting, vm, table)?;
 
-                let ctx = Arc::new(ctx::CtxPart {});
+                let ctx = Arc::new(ctx::CtxPart::default());
                 table.set("__ctx_web", vm.create_userdata(ctx.clone())?)?;
 
                 Ok(ctx)

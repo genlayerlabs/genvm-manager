@@ -14,6 +14,15 @@ local M = {}
 ---@field sign boolean?
 ---@field size_limit integer?
 
+---@class WebSocketConnectPayload
+---@field url string
+---@field headers table<string, string>
+---@field protocols string[]
+
+---@class WebSocket
+---@field socket integer
+---@field protocol string?
+
 local lib = require("lib-genvm")
 
 ---@class Webdriver
@@ -25,6 +34,7 @@ local lib = require("lib-genvm")
 ---@field config table
 ---@field webdrivers Webdriver[]
 ---@field get_webdriver_session fun(ctx): string
+---@field websocket_connect fun(ctx, request: { url: string, headers: table<string, string>?, protocols: string[]?, unfiltered: boolean? }): WebSocket
 
 ---@type WEB
 M.rs = __web ---@diagnostic disable-line
@@ -34,6 +44,13 @@ M.rs = __web ---@diagnostic disable-line
 M.allowed_schemas = {
 	["http"] = true,
 	["https"] = true,
+}
+
+--- Set of URL schemas permitted for WebSockets.
+---@type table<string, boolean>
+M.allowed_websocket_schemas = {
+	["ws"] = true,
+	["wss"] = true,
 }
 
 local function table_has_val(tab, val)
@@ -49,8 +66,9 @@ end
 --- Raises a non-fatal `user_error` if any check fails (MALFORMED_URL, SCHEMA_FORBIDDEN, PORT_FORBIDDEN, TLD_FORBIDDEN).
 --- URLs whose host is in `config.always_allow_hosts` bypass port and TLD checks.
 ---@param url string the URL to validate
+---@param allowed_schemas table<string, boolean>? defaults to `allowed_schemas`
 ---@return boolean allowlisted whether the host is in `config.always_allow_hosts`
-M.check_url = function(url)
+M.check_url = function(url, allowed_schemas)
 	local split_url = lib.rs.split_url(url)
 
 	if split_url == nil then
@@ -64,7 +82,7 @@ M.check_url = function(url)
 	end
 	---@cast split_url -nil
 
-	if not M.allowed_schemas[split_url.schema] then
+	if not (allowed_schemas or M.allowed_schemas)[split_url.schema] then
 		lib.rs.user_error {
 			causes = { "SCHEMA_FORBIDDEN" },
 			fatal = false,
