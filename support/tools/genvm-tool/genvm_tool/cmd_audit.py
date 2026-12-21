@@ -389,12 +389,16 @@ def _nvd_pause(api_key: str | None) -> None:
 
 def _nvd_cves(cpe: str, api_key: str | None) -> list[dict]:
 	"""
-	Every non-rejected CVE whose configurations match `cpe`, version ranges included.
+	Every non-rejected CVE of the product `cpe` names, whichever version it affects.
+
+	NVD drops some CVEs whose range holds the version when the query names it, so
+	`_is_vulnerable` does the version check.
 	"""
+	product = ':'.join(cpe.split(':')[:5])
 	cves: list[dict] = []
 	while True:
 		query = urllib.parse.urlencode(
-			{'virtualMatchString': cpe, 'startIndex': len(cves), 'noRejected': ''}
+			{'virtualMatchString': product, 'startIndex': len(cves), 'noRejected': ''}
 		)
 		page = _nvd_get(f'{NVD_CVES_URL}?{query}', api_key)
 		cves += [v['cve'] for v in page.get('vulnerabilities', [])]

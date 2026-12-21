@@ -7,6 +7,7 @@ import json
 import subprocess
 import types
 import urllib.error
+import urllib.parse
 
 import pytest
 from genvm_tool import cmd_audit, common, formatter
@@ -429,6 +430,19 @@ def test_nvd_follows_pages_and_retries_its_rate_limit(monkeypatch):
 	answers = [_http_error(404)]
 	with pytest.raises(common.ToolError, match='404'):
 		cmd_audit._nvd_cves('cpe:x', None)
+
+
+def test_nvd_is_queried_without_the_pinned_version(monkeypatch):
+	urls = []
+
+	def fetch(request, timeout):
+		urls.append(request.full_url)
+		return {'totalResults': 0, 'vulnerabilities': []}
+
+	monkeypatch.setattr(cmd_audit, '_fetch_json', fetch)
+	cmd_audit._nvd_cves('cpe:2.3:a:lua:lua:5.3.6:*:*:*:*:*:*:*', None)
+	query = urllib.parse.parse_qs(urllib.parse.urlsplit(urls[0]).query)
+	assert query['virtualMatchString'] == ['cpe:2.3:a:lua:lua']
 
 
 def test_nvd_stops_on_an_empty_page(monkeypatch):
