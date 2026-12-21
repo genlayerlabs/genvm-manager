@@ -2,6 +2,7 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/genlayerlabs/genvm/refs/heads/main/docs/schemas/default-config.json#/web
 bind_address: 127.0.0.1:3032
 webdriver_host: http://127.0.0.1:4444
+webdriver_token: ${ENV[GENVM_WEBDRIVER_TOKEN]}
 
 lua_script_path: ${exeDir}/../config/genvm-web-default.lua
 vm_count: 6
@@ -17,3 +18,8 @@ log_disable: ""
 
 extra_tld: []
 always_allow_hosts: []
+# socks5h://host:port for contract requests; it must filter
+# addresses that are not globally routable. Empty connects directly
+proxy_url: ""
+# password for the proxy above
+proxy_token: ${ENV[GENVM_WEBDRIVER_TOKEN]}

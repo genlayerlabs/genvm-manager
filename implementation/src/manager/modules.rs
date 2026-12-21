@@ -18,7 +18,15 @@ struct ModuleStateBase {
     canceller: Box<dyn Fn() + Send + Sync>,
     cancel_token: Arc<cancellation::Token>,
     handler: StreamHandler,
-    _task: tokio::task::JoinHandle<anyhow::Result<()>>,
+    task: tokio::task::JoinHandle<anyhow::Result<()>>,
+}
+
+impl ModuleStateBase {
+    /// Stops the module and waits until its address is free for a successor
+    async fn retire(self) {
+        (self.canceller)();
+        let _ = self.task.await;
+    }
 }
 
 pub(crate) struct ModuleStateLlm {
@@ -42,7 +50,7 @@ impl ModuleStateLlm {
             hello,
             &self.config.gep(|x| &x.mod_base),
             metrics.gep(|x| &x.scripting),
-            false,
+            None,
         )?;
         let module = crate::llm::ctx::CtxPart {
             providers: self.providers.clone(),
@@ -62,7 +70,7 @@ impl ModuleStateWeb {
             hello,
             &self.config.gep(|x| &x.mod_base),
             metrics.gep(|x| &x.scripting),
-            true,
+            Some(self.config.client_config()?),
         )?;
         Ok(WebSubContext { scripting })
     }
@@ -139,7 +147,7 @@ fn create_user_error_stream_handler() -> StreamHandler {
                     ])),
                 );
 
-                let message = genvm_common::calldata::encode_obj(&response);
+                let message = genlayer_calldata::encode_obj(&response);
 
                 if crate::common::write_message(&mut stream, &message)
                     .await
@@ -159,23 +167,6 @@ impl Ctx {
             llm_module: tokio::sync::RwLock::new(None),
             web_module: tokio::sync::RwLock::new(None),
         }
-    }
-
-    pub async fn create_execution_context(
-        &self,
-        hello: Arc<genvm_modules_interfaces::GenVMHello>,
-    ) -> anyhow::Result<sync::DArc<ExecutionContext>> {
-        let llm = if let Some(state) = self.llm_module.read().await.as_ref() {
-            Some(state.create_sub_context(&hello)?)
-        } else {
-            None
-        };
-        let web = if let Some(state) = self.web_module.read().await.as_ref() {
-            Some(state.create_sub_context(&hello)?)
-        } else {
-            None
-        };
-        Ok(sync::DArc::new(ExecutionContext { hello, llm, web }))
     }
 
     pub async fn start(&self, req: StartRequest) -> anyhow::Result<()> {
@@ -217,8 +208,9 @@ impl Ctx {
                 &config_vars,
                 base_path,
                 &genvm_common::templater::DOLLAR_UNFOLDER_RE,
+                usize::MAX,
             )?;
-            serde_yaml::from_reader(std::fs::File::open(base_path)?)?
+            genvm_common::yaml::from_reader(std::fs::File::open(base_path)?)?
         } else {
             req.config.clone()
         };
@@ -262,18 +254,14 @@ impl Ctx {
             canceller: Box::new(canceller),
             cancel_token,
             handler,
-            _task: module_task,
+            task: module_task,
         };
 
         match module_type {
             Type::Llm => {
                 let mut module_lock = self.llm_module.write().await;
-                if let Some(old) = module_lock.take() {
-                    if !replace {
-                        *module_lock = Some(old);
-                        anyhow::bail!("module_already_running");
-                    }
-                    (old.base.canceller)();
+                if module_lock.is_some() && !replace {
+                    anyhow::bail!("module_already_running");
                 }
 
                 let mut config: crate::llm::config::Config = serde_json::from_value(config)?;
@@ -287,6 +275,9 @@ impl Ctx {
                     .collect();
                 let providers = Arc::new(providers);
 
+                if let Some(old) = module_lock.take() {
+                    old.base.retire().await;
+                }
                 *module_lock = Some(ModuleStateLlm {
                     base,
                     config,
@@ -295,17 +286,16 @@ impl Ctx {
             }
             Type::Web => {
                 let mut module_lock = self.web_module.write().await;
-                if let Some(old) = module_lock.take() {
-                    if !replace {
-                        *module_lock = Some(old);
-                        anyhow::bail!("module_already_running");
-                    }
-                    (old.base.canceller)();
+                if module_lock.is_some() && !replace {
+                    anyhow::bail!("module_already_running");
                 }
 
                 let config: crate::web::config::Config = serde_json::from_value(config)?;
                 let config = sync::DArc::new(config);
 
+                if let Some(old) = module_lock.take() {
+                    old.base.retire().await;
+                }
                 *module_lock = Some(ModuleStateWeb { base, config });
             }
         }
@@ -329,12 +319,8 @@ impl Ctx {
         match module_type {
             Type::Llm => {
                 let mut module_lock = self.llm_module.write().await;
-                if let Some(old) = module_lock.take() {
-                    if !replace {
-                        *module_lock = Some(old);
-                        anyhow::bail!("module_already_running");
-                    }
-                    (old.base.canceller)();
+                if module_lock.is_some() && !replace {
+                    anyhow::bail!("module_already_running");
                 }
 
                 let config = serde_json::from_value(config)?;
@@ -345,6 +331,9 @@ impl Ctx {
                     Box<dyn std::future::Future<Output = anyhow::Result<()>> + Send>,
                 > = Box::pin(bind_future);
 
+                if let Some(old) = module_lock.take() {
+                    old.base.retire().await;
+                }
                 let module_task = tokio::task::spawn(bind_future);
 
                 *module_lock = Some(ModuleStateLlm {
@@ -352,7 +341,7 @@ impl Ctx {
                         canceller: Box::new(canceller),
                         cancel_token,
                         handler,
-                        _task: module_task,
+                        task: module_task,
                     },
                     config: llm_config,
                     providers,
@@ -360,12 +349,8 @@ impl Ctx {
             }
             Type::Web => {
                 let mut module_lock = self.web_module.write().await;
-                if let Some(old) = module_lock.take() {
-                    if !replace {
-                        *module_lock = Some(old);
-                        anyhow::bail!("module_already_running");
-                    }
-                    (old.base.canceller)();
+                if module_lock.is_some() && !replace {
+                    anyhow::bail!("module_already_running");
                 }
 
                 let config = serde_json::from_value(config)?;
@@ -375,6 +360,9 @@ impl Ctx {
                     Box<dyn std::future::Future<Output = anyhow::Result<()>> + Send>,
                 > = Box::pin(bind_future);
 
+                if let Some(old) = module_lock.take() {
+                    old.base.retire().await;
+                }
                 let module_task = tokio::task::spawn(bind_future);
 
                 *module_lock = Some(ModuleStateWeb {
@@ -382,7 +370,7 @@ impl Ctx {
                         canceller: Box::new(canceller),
                         cancel_token,
                         handler,
-                        _task: module_task,
+                        task: module_task,
                     },
                     config: web_config,
                 });
@@ -443,42 +431,48 @@ impl Ctx {
         }
     }
 
-    /// Get the handler for a running module (returns None if module not running)
-    pub async fn get_handler(&self, module_type: Type) -> Option<StreamHandler> {
-        match module_type {
-            Type::Llm => {
-                let module_lock = self.llm_module.read().await;
-                module_lock.as_ref().map(|state| state.base.handler.clone())
-            }
-            Type::Web => {
-                let module_lock = self.web_module.read().await;
-                module_lock.as_ref().map(|state| state.base.handler.clone())
-            }
-        }
-    }
-
-    /// Get both module handlers if both are running
-    pub async fn get_handlers(&self) -> Option<(StreamHandler, StreamHandler)> {
-        let llm = self.get_handler(Type::Llm).await?;
-        let web = self.get_handler(Type::Web).await?;
-        Some((llm, web))
-    }
-
-    pub async fn get_module_locks(zelf: sync::DArc<Ctx>) -> Option<impl std::any::Any> {
-        let llm_lock = zelf
+    pub async fn get_module_locks(zelf: sync::DArc<Ctx>) -> Option<ModuleLocks> {
+        let llm = zelf
             .clone()
             .into_get_sub_async(|x| x.llm_module.read())
             .await;
-        if llm_lock.is_none() {
-            return None;
-        }
-        let web_lock = zelf
-            .clone()
-            .into_get_sub_async(|x| x.web_module.read())
-            .await;
-        if web_lock.is_none() {
-            return None;
-        }
-        Some((llm_lock, web_lock))
+        llm.as_ref()?;
+        let web = zelf.into_get_sub_async(|x| x.web_module.read()).await;
+        web.as_ref()?;
+        Some(ModuleLocks { llm, web })
+    }
+}
+
+/// Keeps both modules running while a run uses them. Everything a run needs
+/// from the modules is read through these guards: taking the module locks again
+/// would queue behind a pending stop or restart that waits on these guards.
+pub struct ModuleLocks {
+    llm: sync::DArcStruct<tokio::sync::RwLockReadGuard<'static, Option<ModuleStateLlm>>>,
+    web: sync::DArcStruct<tokio::sync::RwLockReadGuard<'static, Option<ModuleStateWeb>>>,
+}
+
+impl ModuleLocks {
+    fn llm(&self) -> &ModuleStateLlm {
+        self.llm.as_ref().expect("checked in get_module_locks")
+    }
+
+    fn web(&self) -> &ModuleStateWeb {
+        self.web.as_ref().expect("checked in get_module_locks")
+    }
+
+    pub fn handlers(&self) -> (StreamHandler, StreamHandler) {
+        (
+            self.llm().base.handler.clone(),
+            self.web().base.handler.clone(),
+        )
+    }
+
+    pub fn create_execution_context(
+        &self,
+        hello: Arc<genvm_modules_interfaces::GenVMHello>,
+    ) -> anyhow::Result<sync::DArc<ExecutionContext>> {
+        let llm = Some(self.llm().create_sub_context(&hello)?);
+        let web = Some(self.web().create_sub_context(&hello)?);
+        Ok(sync::DArc::new(ExecutionContext { hello, llm, web }))
     }
 }

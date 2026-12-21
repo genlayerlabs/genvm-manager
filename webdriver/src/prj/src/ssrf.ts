@@ -1,24 +1,14 @@
 import * as dns from 'node:dns/promises';
 import * as net from 'node:net';
 import type * as pup from 'puppeteer-core';
-import * as logger from './logging.js';
+import * as logger from './logging.ts';
 
 /**
  * SSRF guard for the webdriver.
  *
- * Chrome resolves DNS and follows redirects itself, so it never passes through
- * any host-side filter. Without this guard a contract could point an otherwise
- * valid public URL (or one of the page's sub-resources) at an internal address
- * such as cloud metadata (169.254.169.254), loopback or an RFC1918 host.
- *
- * We intercept every request the page makes (top-level navigation,
- * sub-resources and each redirect hop), resolve the host ourselves and abort
- * the request when any resolved address is not globally routable.
- *
- * NOTE: resolution happens here while Chrome connects separately, so a low-TTL
- * attacker controlling DNS could in theory return a routable address to us and
- * a private one to Chrome. We mitigate by failing closed: if *any* address a
- * host resolves to is private, the host is blocked outright.
+ * Interception rejects unsafe URLs early. The mandatory egress proxy performs
+ * the authoritative address check and connects to that literal IP, preventing
+ * a later DNS answer from redirecting the connection to a private address.
  */
 
 function parseIPv4(ip: string): [number, number, number, number] | null {
@@ -55,7 +45,9 @@ function ipv4IsBad(ip: string): boolean {
 		(a === 172 && b >= 16 && b <= 31) || // 172.16.0.0/12 private
 		(a === 192 && b === 168) || // 192.168.0.0/16 private
 		(a === 100 && b >= 64 && b <= 127) || // 100.64.0.0/10 CGNAT
+		(a === 192 && b === 0 && c === 0) || // 192.0.0.0/24 IETF protocol assignments
 		(a === 192 && b === 0 && c === 2) || // 192.0.2.0/24 documentation
+		(a === 192 && b === 88 && c === 99) || // 192.88.99.0/24 6to4 relay anycast
 		(a === 198 && b >= 18 && b <= 19) || // 198.18.0.0/15 benchmarking
 		(a === 198 && b === 51 && c === 100) || // 198.51.100.0/24 documentation
 		(a === 203 && b === 0 && c === 113) || // 203.0.113.0/24 documentation
@@ -127,34 +119,32 @@ function ipv6IsBad(ip: string): boolean {
 		return true; // fail closed
 	}
 
-	// an IPv4-mapped address (::ffff:a.b.c.d) is only as safe as its IPv4 part
+	const [s0, s1, s6, s7] = [groups[0]!, groups[1]!, groups[6]!, groups[7]!];
+	const prefixIs = (...p: number[]) => p.every((g, i) => groups[i] === g);
+
+	// IPv4-mapped ::ffff:0:0/96, NAT64 64:ff9b::/96 and IPv4-translated
+	// ::ffff:0:0:0/96 are only as safe as the embedded IPv4 address
 	if (
-		groups[0] === 0 &&
-		groups[1] === 0 &&
-		groups[2] === 0 &&
-		groups[3] === 0 &&
-		groups[4] === 0 &&
-		groups[5] === 0xffff
+		prefixIs(0, 0, 0, 0, 0, 0xffff) ||
+		prefixIs(0x64, 0xff9b, 0, 0, 0, 0) ||
+		prefixIs(0, 0, 0, 0, 0xffff, 0)
 	) {
-		const g6 = groups[6]!;
-		const g7 = groups[7]!;
-		const v4 = `${g6 >> 8}.${g6 & 0xff}.${g7 >> 8}.${g7 & 0xff}`;
-		return ipv4IsBad(v4);
+		return ipv4IsBad(`${s6 >> 8}.${s6 & 0xff}.${s7 >> 8}.${s7 & 0xff}`);
 	}
 
-	if (groups.every((g) => g === 0)) {
-		return true; // :: unspecified
-	}
-	if (groups.slice(0, 7).every((g) => g === 0) && groups[7] === 1) {
-		return true; // ::1 loopback
-	}
-
-	const first = groups[0]!;
 	return (
-		(first & 0xfe00) === 0xfc00 || // fc00::/7 unique-local
-		(first & 0xffc0) === 0xfe80 || // fe80::/10 link-local
-		(first & 0xffc0) === 0xfec0 || // fec0::/10 deprecated site-local
-		(first & 0xff00) === 0xff00 // ff00::/8 multicast
+		prefixIs(0, 0, 0, 0, 0, 0) || // ::/96 unspecified, loopback, IPv4-compatible
+		prefixIs(0x64, 0xff9b, 1) || // 64:ff9b:1::/48 local-use NAT64
+		prefixIs(0x100, 0, 0, 0) || // 100::/64 discard-only
+		(s0 === 0x2001 && s1 < 0x200) || // 2001::/23 IETF protocol assignments (Teredo, benchmarking, ORCHID, AMT, AS112)
+		(s0 === 0x2001 && s1 === 0xdb8) || // 2001:db8::/32 documentation
+		s0 === 0x2002 || // 2002::/16 6to4
+		(s0 === 0x3fff && s1 < 0x1000) || // 3fff::/20 documentation
+		s0 === 0x5f00 || // 5f00::/16 SRv6 SIDs
+		(s0 & 0xfe00) === 0xfc00 || // fc00::/7 unique-local
+		(s0 & 0xffc0) === 0xfe80 || // fe80::/10 link-local
+		(s0 & 0xffc0) === 0xfec0 || // fec0::/10 deprecated site-local
+		(s0 & 0xff00) === 0xff00 // ff00::/8 multicast
 	);
 }
 
@@ -171,7 +161,7 @@ export function ipIsBad(ip: string): boolean {
 }
 
 /** Resolve a URL host to its addresses; IP literals resolve to themselves. */
-async function resolveHost(host: string): Promise<string[]> {
+export async function resolveHost(host: string): Promise<string[]> {
 	const stripped =
 		host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
 	if (net.isIP(stripped) !== 0) {

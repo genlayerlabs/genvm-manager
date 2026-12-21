@@ -1,6 +1,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use anyhow::{Context, Result};
+use genlayer_calldata as calldata;
 use genvm_common::*;
 
 use crate::{common, scripting};
@@ -9,7 +10,7 @@ type WebSubContext = crate::manager::execution_context::WebSubContext;
 
 pub(crate) mod config;
 mod ctx;
-mod domains;
+pub(crate) mod domains;
 mod handler;
 
 #[derive(serde::Serialize, Debug, Default)]
@@ -47,7 +48,11 @@ pub async fn create_web_module(
     impl std::future::Future<Output = Result<()>>,
     sync::DArc<config::Config>,
 )> {
-    let _webdriver_host = config.webdriver_host.clone();
+    // Checked here, before any request needs it
+    config.client_config()?;
+    if config.proxy_url.is_none() && common::proxy::env_is_socks() {
+        log_warn!(@operator; "contract requests ignore proxy environment variables with a SOCKS proxy, set proxy_url");
+    }
 
     let config = sync::DArc::new(config);
 
@@ -133,7 +138,7 @@ pub async fn run_web_module(
 pub fn entrypoint(args: CliArgs) -> Result<()> {
     let config = genvm_common::load_config(HashMap::new(), &args.config)
         .with_context(|| "loading config")?;
-    let config: config::Config = serde_yaml::from_value(config)?;
+    let config: config::Config = serde_json::from_value(config)?;
 
     config.base.setup_logging(std::io::stdout())?;
 
@@ -147,3 +152,6 @@ pub fn entrypoint(args: CliArgs) -> Result<()> {
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

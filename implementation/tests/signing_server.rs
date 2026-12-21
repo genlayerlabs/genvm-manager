@@ -1,3 +1,5 @@
+// genvm-tool-test-tags: feature-web-request-body, feature-web-request-signed, needs-web
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -39,6 +41,7 @@ async fn signing_post_with_server() {
         }),
         client: common::tests::create_test_client(),
         client_unfiltered: common::tests::create_test_client(),
+        proxy: None,
         sign_url: Arc::from("https://test-server.genlayer.com/genvm/sign"),
         sign_headers: Arc::new(BTreeMap::new()),
         sign_vars: BTreeMap::new(),
