@@ -42,6 +42,66 @@ Requests starting at an ``always_allow_hosts`` entry intentionally use the
 unfiltered client for the whole redirect chain. The WebDriver sidecar connection
 also uses the unfiltered client
 
+Request Proxy
+~~~~~~~~~~~~~
+
+``proxy_url`` sends contract requests through a SOCKS5 proxy, for a node whose
+module has no direct egress. Off by default:
+
+.. code-block:: yaml
+
+   proxy_url: socks5h://egress-proxy:1080
+
+1. Only ``socks5h`` is accepted: the proxy resolves names. The module therefore
+   does not see the addresses, and **the proxy must refuse the ones that are not
+   globally routable**, connecting to the address it checked. URL, port, TLD and
+   redirect checks stay in the module
+2. Signing, when requested, happens before the proxy. TLS of ``https://`` requests is
+   end-to-end; ``http://`` ones are readable by the proxy
+3. Connections to the signer, the webdriver and ``always_allow_hosts`` do not use
+   ``proxy_url``
+4. ``proxy_token``, if not empty, is the password the module logs in with, under
+   the name ``-``. It is at most 128 characters long. The longest host name that
+   can be requested is 248 characters minus the length of the token, or 252 without
+   one; a longer one, up to 255, counts as a proxy failure
+
+A refusal by the proxy's ruleset is ``ADDRESS_FORBIDDEN``. An unreachable
+destination is ``SENDING_REQUEST``, as without a proxy. When the proxy itself is
+down, rejects the token or fails, nothing was observed, so the error is
+``PROXY_UNAVAILABLE`` and fatal: the run ends as an internal error. Custom scripts
+should keep it fatal, as the shipped one does
+
+An interrupted request blames the proxy, not the destination, if the proxy went
+down meanwhile. To tell, the module holds an idle connection to the proxy for the
+length of each request, which closes along with it. The proxy must
+therefore keep idle connections for over 300 seconds, the longest a request takes,
+and be a single instance: a load balancer may send the 2 connections to different ones
+
+The webdriver image provides such a proxy, with the same address filter as
+`Webdriver Egress`_, on the port in ``GVM_WEBDRIVER_EGRESS_PROXY_PORT``; unset or
+``0`` keeps it off. It takes the tokens of `Webdriver Authentication`_, and like the
+rest of the sidecar serves anyone when none are configured, so set one:
+
+.. code-block:: yaml
+
+   # webdriver container
+   GVM_WEBDRIVER_AUTH_TOKENS: ${GENVM_WEBDRIVER_TOKEN}
+   GVM_WEBDRIVER_EGRESS_PROXY_PORT: 1080
+   # genvm-module-web.yaml
+   proxy_url: socks5h://webdriver-container:1080
+   proxy_token: ${ENV[GENVM_WEBDRIVER_TOKEN]}
+
+The shipped config reads both ``webdriver_token`` and ``proxy_token`` from
+``GENVM_WEBDRIVER_TOKEN``; with somebody else's proxy, change the latter. The token
+travels in cleartext, so keep the port on a network you trust
+
+``HTTP_PROXY``, ``HTTPS_PROXY``, ``ALL_PROXY`` and ``NO_PROXY`` in the module's
+environment apply by the scheme of the URL to connections that do not use
+``proxy_url``: a host in ``NO_PROXY`` is reached directly. For contract requests an
+HTTP proxy set this way bypasses the module's address filter, so prefer
+``proxy_url``; if any of the variables in effect names a SOCKS proxy, contract
+requests ignore them all
+
 Webdriver Egress
 ~~~~~~~~~~~~~~~~
 
@@ -103,6 +163,7 @@ Once enabled:
    the image's own healthcheck requests), and a client token for any other
    ``url``
 4. The admin token is accepted wherever a client token is
+5. The `Request Proxy`_, if enabled, takes a client token as the SOCKS5 password
 
 Admin API, with the admin token as bearer; it answers ``403`` when
 ``GVM_WEBDRIVER_ADMIN_TOKEN`` is unset:

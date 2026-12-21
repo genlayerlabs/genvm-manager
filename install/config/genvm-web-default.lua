@@ -165,5 +165,12 @@ function Request(ctx, payload)
 		return result
 	end
 
+	-- Our own proxy is broken, so nothing was observed: stays fatal, for the same
+	-- reason as an unavailable webdriver
+	local err = lib.rs.as_user_error(result)
+	if err ~= nil and err.causes[1] == "PROXY_UNAVAILABLE" then
+		error(result)
+	end
+
 	lib.reraise_with_fatality(result, false)
 end

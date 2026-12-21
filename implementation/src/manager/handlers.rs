@@ -280,6 +280,7 @@ async fn check_llm_availability(
     let ctx = scripting::CtxPart {
         client: common::create_client_unfiltered()?,
         client_unfiltered: common::create_client_unfiltered()?,
+        proxy: None,
         metrics: sync::DArc::new(scripting::Metrics::default()),
         node_address: "test_node".to_owned(),
         sign_headers: Arc::new(BTreeMap::new()),

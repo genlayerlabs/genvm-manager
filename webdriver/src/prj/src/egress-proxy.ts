@@ -3,6 +3,8 @@ import { once } from 'node:events';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Auth } from './auth.ts';
+import { envInt } from './duration.ts';
 import { ipIsBad, resolveHost } from './ssrf.ts';
 import * as logger from './logging.ts';
 
@@ -10,18 +12,23 @@ interface ProxyOptions {
 	resolve?: (host: string) => Promise<string[]>;
 	connect?: (address: string, port: number) => net.Socket;
 	timeoutMs?: number;
+	listen?: net.ListenOptions;
+	/** Checks the SOCKS5 password as a bearer token; none leaves the proxy open */
+	auth?: Auth;
 }
 
 export async function startEgressProxy({
 	resolve = resolveHost,
 	connect = (host, port) => net.createConnection({ host, port }),
 	timeoutMs = 90_000,
+	listen = { host: '127.0.0.1', port: 0 },
+	auth,
 }: ProxyOptions = {}) {
 	const clients = new Set<net.Socket>();
 	const server = net.createServer((client) => {
 		clients.add(client);
 		let upstream: net.Socket | undefined;
-		let greeted = false;
+		let stage: 'greeting' | 'password' | 'request' = 'greeting';
 		let buffer: Buffer = Buffer.alloc(0);
 		client.setTimeout(timeoutMs, () => client.destroy());
 		client.on('error', () => client.destroy());
@@ -29,6 +36,11 @@ export async function startEgressProxy({
 			clients.delete(client);
 			upstream?.destroy();
 		});
+		const rejected = (reason: string) =>
+			logger.log('warn', 'egress proxy auth rejected', {
+				reason,
+				remote: client.remoteAddress ?? null,
+			});
 		const reject = (status: number) => {
 			client.end(Buffer.from([5, status, 0, 1, 0, 0, 0, 0, 0, 0]));
 		};
@@ -71,8 +83,11 @@ export async function startEgressProxy({
 							dial(index + 1);
 						}
 					});
-					socket.on('close', () => {
-						if (upstream === socket) client.destroy();
+					socket.on('close', (failed) => {
+						if (upstream !== socket) return;
+						if (failed) client.destroy();
+						// A slow client still has buffered data to receive
+						else client.end();
 					});
 					socket.once('connect', () => {
 						if (client.destroyed) {
@@ -98,7 +113,7 @@ export async function startEgressProxy({
 				client.destroy();
 				return;
 			}
-			if (!greeted) {
+			if (stage === 'greeting') {
 				if (buffer.length < 2) return;
 				const length = 2 + buffer[1]!;
 				if (buffer[0] !== 5 || buffer[1] === 0) {
@@ -106,13 +121,38 @@ export async function startEgressProxy({
 					return;
 				}
 				if (buffer.length < length) return;
-				if (!buffer.subarray(2, length).includes(0)) {
+				const methods = buffer.subarray(2, length);
+				// An open proxy still takes a password, as `/render` takes a token
+				const password = auth !== undefined && methods.includes(2);
+				if (!password && (auth?.enabled || !methods.includes(0))) {
+					if (auth?.enabled) rejected('missing');
+					client.off('data', handshake);
 					client.end(Buffer.from([5, 255]));
 					return;
 				}
 				buffer = buffer.subarray(length);
-				greeted = true;
-				client.write(Buffer.from([5, 0]));
+				stage = password ? 'password' : 'request';
+				client.write(Buffer.from([5, password ? 2 : 0]));
+			}
+			if (stage === 'password') {
+				if (buffer.length < 2) return;
+				const start = 3 + buffer[1]!;
+				if (buffer[0] !== 1) {
+					client.destroy();
+					return;
+				}
+				if (buffer.length < start) return;
+				const length = start + buffer[start - 1]!;
+				if (buffer.length < length) return;
+				if (!auth!.accepts(buffer.subarray(start, length).toString('utf8'))) {
+					rejected('invalid');
+					client.off('data', handshake);
+					client.end(Buffer.from([1, 1]));
+					return;
+				}
+				buffer = buffer.subarray(length);
+				stage = 'request';
+				client.write(Buffer.from([1, 0]));
 			}
 			if (buffer.length < 5) return;
 			if (buffer[0] !== 5 || buffer[1] !== 1 || buffer[2] !== 0) {
@@ -149,7 +189,7 @@ export async function startEgressProxy({
 		};
 		client.on('data', handshake);
 	});
-	server.listen(0, '127.0.0.1');
+	server.listen(listen);
 	await once(server, 'listening');
 	const address = server.address() as net.AddressInfo;
 	return {
@@ -162,6 +202,27 @@ export async function startEgressProxy({
 			await closed;
 		},
 	};
+}
+
+/** Serves the proxy to other containers if `GVM_WEBDRIVER_EGRESS_PROXY_PORT` is set */
+export async function startSharedEgressProxy(auth: Auth) {
+	const port = envInt('GVM_WEBDRIVER_EGRESS_PROXY_PORT', 0);
+	if (port === 0) return undefined;
+	const proxy = await startEgressProxy({
+		listen: { port },
+		auth,
+		// Longer than the 300 s the GenVM client waits, so that a stalled page is
+		// not taken for a dead proxy
+		timeoutMs: 360_000,
+	});
+	logger.log('info', 'egress proxy started', { port });
+	if (!auth.enabled) {
+		logger.log(
+			'warn',
+			'egress proxy without auth: anyone who reaches its port can use it',
+		);
+	}
+	return proxy;
 }
 
 export function egressProxyArgs(

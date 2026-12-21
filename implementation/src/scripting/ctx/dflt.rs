@@ -1,12 +1,13 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use crate::{
-    common::{ErrorKind, LoggerWithId, MapUserError, ModuleError},
+    common::{proxy, ErrorKind, LoggerWithId, MapUserError, ModuleError},
     scripting::{self, DEFAULT_LUA_SER_OPTIONS},
 };
 use anyhow::Context as _;
 use base64::Engine;
 use genvm_common::*;
+use genvm_modules_interfaces::GenericValue;
 use mlua::LuaSerdeExt;
 use std::str::FromStr;
 
@@ -27,6 +28,34 @@ impl CtxPart {
     async fn request(&self, vm: &mlua::Lua, req: Request) -> anyhow::Result<mlua::Value> {
         log_trace!(request:serde = req; "received request");
 
+        let Some(proxy) = self.proxy.as_ref().filter(|_| !req.unfiltered) else {
+            return self.request_unwitnessed(vm, req).await;
+        };
+        let witness = match proxy.witness().await {
+            Ok(witness) => witness,
+            Err(err) => {
+                return Err(ModuleError {
+                    causes: vec![ErrorKind::PROXY_UNAVAILABLE.into()],
+                    fatal: true,
+                    ctx: BTreeMap::from([(
+                        "proxy_error".to_owned(),
+                        GenericValue::Str(err.to_string()),
+                    )]),
+                }
+                .into())
+            }
+        };
+        match self.request_unwitnessed(vm, req).await {
+            Err(err) => Err(blame_dead_proxy(err, witness, proxy).await),
+            res => res,
+        }
+    }
+
+    async fn request_unwitnessed(
+        &self,
+        vm: &mlua::Lua,
+        req: Request,
+    ) -> anyhow::Result<mlua::Value> {
         let is_json = req.json;
         let error_on_status = req.error_on_status;
         let url = req.url.as_str().to_owned();
@@ -61,6 +90,29 @@ impl CtxPart {
             Ok(vm.to_value_with(&res, DEFAULT_LUA_SER_OPTIONS)?)
         }
     }
+}
+
+/// A proxy that hangs, or dies past the handshake, looks like a fault of the
+/// destination. Relabels such an error unless the proxy outlived the request
+async fn blame_dead_proxy(
+    err: anyhow::Error,
+    witness: proxy::Witness,
+    proxy: &proxy::Endpoint,
+) -> anyhow::Error {
+    let mut err = match err.downcast::<scripting::ModuleError>() {
+        Ok(err) => err,
+        Err(err) => return err,
+    };
+    let interrupted = err
+        .causes
+        .iter()
+        .any(|cause| cause == "SENDING_REQUEST" || cause == "READING_BODY")
+        && !err.ctx.contains_key("body_limit_exceeded");
+    if interrupted && !witness.proxy_survived(proxy).await {
+        err.causes.insert(0, ErrorKind::PROXY_UNAVAILABLE.into());
+        err.fatal = true;
+    }
+    err.into()
 }
 
 pub fn create_global(

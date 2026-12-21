@@ -125,6 +125,7 @@ async fn provider_call_logs_carry_no_credentials() {
     let dflt = scripting::CtxPart {
         client: common::tests::create_client().unwrap(),
         client_unfiltered: common::tests::create_client().unwrap(),
+        proxy: None,
         metrics: sync::DArc::new(scripting::Metrics::default()),
         node_address: "test_node".to_owned(),
         sign_headers: Arc::new(Default::default()),

@@ -74,7 +74,15 @@ url = { version = "2.5.4", features = ["serde"] }
 
 [dependencies.reqwest]
 default-features = false
-features = ["cookies", "gzip", "rustls-tls", "charset", "http2", "json"]
+features = [
+    "cookies",
+    "gzip",
+    "rustls-tls",
+    "charset",
+    "http2",
+    "json",
+    "socks",
+]
 version = "0.12.15"
 
 [dependencies.tokio]

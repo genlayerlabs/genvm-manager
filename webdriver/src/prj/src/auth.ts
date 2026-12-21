@@ -207,6 +207,10 @@ export class Auth {
 		return found ? 'client' : undefined;
 	}
 
+	/** Whether the token grants what a client may do; any does while auth is off */
+	accepts(token: string | undefined): boolean {
+		return !this.enabled || this.#roleOf(token) !== undefined;
+	}
 	/**
 	 * Rejects an unauthorized request or serves the admin API. Returns whether
 	 * it answered; when false, the caller serves the request as usual

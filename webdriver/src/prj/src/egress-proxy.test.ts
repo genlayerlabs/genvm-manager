@@ -4,8 +4,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as net from 'node:net';
 import { once } from 'node:events';
+import { Duplex } from 'node:stream';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { egressProxyArgs, startEgressProxy } from './egress-proxy.ts';
+import { Auth } from './auth.ts';
+import {
+	egressProxyArgs,
+	startEgressProxy,
+	startSharedEgressProxy,
+} from './egress-proxy.ts';
 
 function reader(socket: net.Socket) {
 	const chunks = socket[Symbol.asyncIterator]();
@@ -297,3 +303,171 @@ test('extra Chrome flags cannot override the egress guard', () => {
 		);
 	}
 });
+
+/** Sends each of `messages` once the previous one is answered, in 2 bytes or more */
+async function converse(url: string, ...messages: Buffer[]) {
+	const socket = net.createConnection({
+		host: '127.0.0.1',
+		port: Number(new URL(url).port),
+	});
+	await once(socket, 'connect');
+	const read = reader(socket);
+	const replies: number[][] = [];
+	for (const message of messages) {
+		socket.write(message);
+		replies.push([...(await read(2))]);
+	}
+	socket.destroy();
+	return replies;
+}
+
+const OPEN = Buffer.from([5, 1, 0]);
+const WITH_PASSWORD = Buffer.from([5, 1, 2]);
+
+function password(token: string) {
+	return Buffer.concat([
+		Buffer.from([1, 1, 0x2d, token.length]),
+		Buffer.from(token),
+	]);
+}
+
+test(
+	'the password is checked as a webdriver token',
+	{ timeout: 3000 },
+	async (t) => {
+		const auth = Auth.fromEnv({ GVM_WEBDRIVER_AUTH_TOKENS: 'secret' });
+		const proxy = await startEgressProxy({ auth });
+		t.after(() => proxy.close());
+
+		assert.deepEqual(await converse(proxy.url, OPEN), [[5, 255]]);
+		for (const wrong of ['', 'secre', 'secret2']) {
+			assert.deepEqual(
+				await converse(proxy.url, WITH_PASSWORD, password(wrong)),
+				[
+					[5, 2],
+					[1, 1],
+				],
+			);
+		}
+		// The address filter still applies past the password
+		assert.deepEqual(
+			await converse(
+				proxy.url,
+				WITH_PASSWORD,
+				password('secret'),
+				request('127.0.0.1'),
+			),
+			[
+				[5, 2],
+				[1, 0],
+				[5, 2],
+			],
+		);
+	},
+);
+
+test(
+	'a password split across packets is reassembled',
+	{ timeout: 3000 },
+	async (t) => {
+		const auth = Auth.fromEnv({ GVM_WEBDRIVER_AUTH_TOKENS: 'secret' });
+		const proxy = await startEgressProxy({ auth });
+		t.after(() => proxy.close());
+		const socket = net.createConnection({
+			host: '127.0.0.1',
+			port: Number(new URL(proxy.url).port),
+		});
+		t.after(() => socket.destroy());
+		await once(socket, 'connect');
+		socket.setNoDelay();
+		const read = reader(socket);
+		for (const byte of Buffer.concat([WITH_PASSWORD, password('secret')])) {
+			socket.write(Buffer.from([byte]));
+			await nextTurn();
+		}
+		assert.deepEqual([...(await read(4))], [5, 2, 1, 0]);
+	},
+);
+
+test(
+	'without auth any password or none is accepted',
+	{ timeout: 3000 },
+	async (t) => {
+		const proxy = await startEgressProxy({ auth: Auth.fromEnv({}) });
+		t.after(() => proxy.close());
+		assert.deepEqual(await converse(proxy.url, OPEN), [[5, 0]]);
+		assert.deepEqual(
+			await converse(proxy.url, WITH_PASSWORD, password('any')),
+			[
+				[5, 2],
+				[1, 0],
+			],
+		);
+	},
+);
+
+test(
+	'the shared proxy is off unless its port is set',
+	{ timeout: 3000 },
+	async (t) => {
+		const name = 'GVM_WEBDRIVER_EGRESS_PROXY_PORT';
+		const saved = process.env[name];
+		t.after(() => {
+			if (saved === undefined) delete process.env[name];
+			else process.env[name] = saved;
+		});
+		const auth = Auth.fromEnv({ GVM_WEBDRIVER_AUTH_TOKENS: 'secret' });
+		delete process.env[name];
+		assert.equal(await startSharedEgressProxy(auth), undefined);
+
+		const probe = net.createServer().listen(0);
+		await once(probe, 'listening');
+		const { port } = probe.address() as net.AddressInfo;
+		probe.close();
+		await once(probe, 'close');
+		process.env[name] = `${port}`;
+		const proxy = await startSharedEgressProxy(auth);
+		t.after(() => proxy?.close());
+		const url = `socks5://127.0.0.1:${port}`;
+		assert.deepEqual(await converse(url, OPEN), [[5, 255]]);
+	},
+);
+
+test(
+	'a client receives everything the destination sent before it closed',
+	{ timeout: 10_000 },
+	async (t) => {
+		// 1 chunk past any kernel buffer, so most of it is queued at the close
+		const page = Buffer.alloc(64 * 1024 * 1024, 1);
+		const proxy = await startEgressProxy({
+			resolve: async () => ['8.8.8.8'],
+			connect: () => {
+				const site = new Duplex({
+					allowHalfOpen: false,
+					read() {},
+					write: (_chunk, _encoding, done) => done(),
+				});
+				setImmediate(() => {
+					site.emit('connect');
+					site.push(page);
+					site.push(null);
+				});
+				return Object.assign(site, {
+					setTimeout: () => site,
+				}) as unknown as net.Socket;
+			},
+		});
+		t.after(() => proxy.close());
+		const socket = net.createConnection({
+			host: '127.0.0.1',
+			port: Number(new URL(proxy.url).port),
+		});
+		t.after(() => socket.destroy());
+		await once(socket, 'connect');
+		socket.write(Buffer.concat([OPEN, request('page.test')]));
+
+		let received = 0;
+		for await (const chunk of socket) received += (chunk as Buffer).length;
+		assert.equal(received, 2 + 10 + page.length);
+	},
+);

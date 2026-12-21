@@ -35,6 +35,8 @@ pub struct CtxPart {
     pub client: reqwest::Client,
     /// Plain client used when a request sets `unfiltered` (allowlisted hosts).
     pub client_unfiltered: reqwest::Client,
+    /// Proxy that `client` goes through
+    pub proxy: Option<crate::common::proxy::Endpoint>,
     pub sign_url: Arc<str>,
     pub sign_headers: Arc<BTreeMap<String, String>>,
     pub sign_vars: BTreeMap<String, String>,

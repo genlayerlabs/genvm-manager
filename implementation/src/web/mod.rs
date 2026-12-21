@@ -48,6 +48,12 @@ pub async fn create_web_module(
     impl std::future::Future<Output = Result<()>>,
     sync::DArc<config::Config>,
 )> {
+    // Checked here, before any request needs it
+    config.client_config()?;
+    if config.proxy_url.is_none() && common::proxy::env_is_socks() {
+        log_warn!(@operator; "contract requests ignore proxy environment variables with a SOCKS proxy, set proxy_url");
+    }
+
     let config = sync::DArc::new(config);
 
     let moved_config = config.clone();

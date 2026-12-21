@@ -5,6 +5,9 @@ use genvm_modules_interfaces::web as web_iface;
 use mlua::LuaSerdeExt as _;
 use tokio::io::AsyncWriteExt as _;
 
+#[path = "proxy_test.rs"]
+mod proxy;
+
 #[path = "cancellation_test.rs"]
 mod cancellation;
 
@@ -194,6 +197,8 @@ fn test_config_webdrivers(
         webdriver_token,
         extra_tld: Vec::new(),
         always_allow_hosts: Vec::new(),
+        proxy_url: None,
+        proxy_token: config::Token::default(),
         meta: serde_json::Value::Null,
         max_wait_after_loaded: common::Timeout::from_secs(60),
         base: BaseConfig {
@@ -256,7 +261,7 @@ fn create_test_ctx(config: &sync::DArc<config::Config>) -> sync::DArc<WebSubCont
         &hello,
         &config.gep(|x| &x.mod_base),
         metrics.gep(|x| &x.scripting),
-        Some(&config.extra_tld),
+        Some(config.client_config().unwrap()),
     )
     .unwrap();
 

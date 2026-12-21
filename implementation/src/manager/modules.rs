@@ -18,7 +18,15 @@ struct ModuleStateBase {
     canceller: Box<dyn Fn() + Send + Sync>,
     cancel_token: Arc<cancellation::Token>,
     handler: StreamHandler,
-    _task: tokio::task::JoinHandle<anyhow::Result<()>>,
+    task: tokio::task::JoinHandle<anyhow::Result<()>>,
+}
+
+impl ModuleStateBase {
+    /// Stops the module and waits until its address is free for a successor
+    async fn retire(self) {
+        (self.canceller)();
+        let _ = self.task.await;
+    }
 }
 
 pub(crate) struct ModuleStateLlm {
@@ -62,7 +70,7 @@ impl ModuleStateWeb {
             hello,
             &self.config.gep(|x| &x.mod_base),
             metrics.gep(|x| &x.scripting),
-            Some(&self.config.extra_tld),
+            Some(self.config.client_config()?),
         )?;
         Ok(WebSubContext { scripting })
     }
@@ -246,18 +254,14 @@ impl Ctx {
             canceller: Box::new(canceller),
             cancel_token,
             handler,
-            _task: module_task,
+            task: module_task,
         };
 
         match module_type {
             Type::Llm => {
                 let mut module_lock = self.llm_module.write().await;
-                if let Some(old) = module_lock.take() {
-                    if !replace {
-                        *module_lock = Some(old);
-                        anyhow::bail!("module_already_running");
-                    }
-                    (old.base.canceller)();
+                if module_lock.is_some() && !replace {
+                    anyhow::bail!("module_already_running");
                 }
 
                 let mut config: crate::llm::config::Config = serde_json::from_value(config)?;
@@ -271,6 +275,9 @@ impl Ctx {
                     .collect();
                 let providers = Arc::new(providers);
 
+                if let Some(old) = module_lock.take() {
+                    old.base.retire().await;
+                }
                 *module_lock = Some(ModuleStateLlm {
                     base,
                     config,
@@ -279,17 +286,16 @@ impl Ctx {
             }
             Type::Web => {
                 let mut module_lock = self.web_module.write().await;
-                if let Some(old) = module_lock.take() {
-                    if !replace {
-                        *module_lock = Some(old);
-                        anyhow::bail!("module_already_running");
-                    }
-                    (old.base.canceller)();
+                if module_lock.is_some() && !replace {
+                    anyhow::bail!("module_already_running");
                 }
 
                 let config: crate::web::config::Config = serde_json::from_value(config)?;
                 let config = sync::DArc::new(config);
 
+                if let Some(old) = module_lock.take() {
+                    old.base.retire().await;
+                }
                 *module_lock = Some(ModuleStateWeb { base, config });
             }
         }
@@ -313,12 +319,8 @@ impl Ctx {
         match module_type {
             Type::Llm => {
                 let mut module_lock = self.llm_module.write().await;
-                if let Some(old) = module_lock.take() {
-                    if !replace {
-                        *module_lock = Some(old);
-                        anyhow::bail!("module_already_running");
-                    }
-                    (old.base.canceller)();
+                if module_lock.is_some() && !replace {
+                    anyhow::bail!("module_already_running");
                 }
 
                 let config = serde_json::from_value(config)?;
@@ -329,6 +331,9 @@ impl Ctx {
                     Box<dyn std::future::Future<Output = anyhow::Result<()>> + Send>,
                 > = Box::pin(bind_future);
 
+                if let Some(old) = module_lock.take() {
+                    old.base.retire().await;
+                }
                 let module_task = tokio::task::spawn(bind_future);
 
                 *module_lock = Some(ModuleStateLlm {
@@ -336,7 +341,7 @@ impl Ctx {
                         canceller: Box::new(canceller),
                         cancel_token,
                         handler,
-                        _task: module_task,
+                        task: module_task,
                     },
                     config: llm_config,
                     providers,
@@ -344,12 +349,8 @@ impl Ctx {
             }
             Type::Web => {
                 let mut module_lock = self.web_module.write().await;
-                if let Some(old) = module_lock.take() {
-                    if !replace {
-                        *module_lock = Some(old);
-                        anyhow::bail!("module_already_running");
-                    }
-                    (old.base.canceller)();
+                if module_lock.is_some() && !replace {
+                    anyhow::bail!("module_already_running");
                 }
 
                 let config = serde_json::from_value(config)?;
@@ -359,6 +360,9 @@ impl Ctx {
                     Box<dyn std::future::Future<Output = anyhow::Result<()>> + Send>,
                 > = Box::pin(bind_future);
 
+                if let Some(old) = module_lock.take() {
+                    old.base.retire().await;
+                }
                 let module_task = tokio::task::spawn(bind_future);
 
                 *module_lock = Some(ModuleStateWeb {
@@ -366,7 +370,7 @@ impl Ctx {
                         canceller: Box::new(canceller),
                         cancel_token,
                         handler,
-                        _task: module_task,
+                        task: module_task,
                     },
                     config: web_config,
                 });

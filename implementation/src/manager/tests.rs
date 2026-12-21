@@ -141,3 +141,56 @@ fn overrides_replace_only_what_they_name() {
     assert_eq!(overridden.chainforks_path, "/c.json");
     assert_eq!(overridden.default_network.as_deref(), Some("clarke"));
 }
+
+/// A bad config must not cost the node the module it already has, nor a good one its address
+#[tokio::test]
+async fn replacing_a_module_keeps_one_serving() {
+    common::tests::setup();
+    let install = |path: &str| format!("{}/../install/{path}", env!("CARGO_MANIFEST_DIR"));
+    let address = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let request = |proxy_url: &str| modules::StartRequest {
+        module_type: modules::Type::Web,
+        config: serde_json::json!({
+            "bind_address": address.to_string(),
+            "webdriver_host": "http://127.0.0.1:1",
+            "proxy_url": proxy_url,
+            "extra_tld": [],
+            "always_allow_hosts": [],
+            "threads": 1,
+            "blocking_threads": 1,
+            "log_disable": "",
+            "lua_script_path": install("config/genvm-web-default.lua"),
+            "vm_count": 1,
+            "lua_path": install("lib/genvm-lua/?.lua"),
+            "signer_url": "",
+            "signer_headers": {},
+            "data_dir": "",
+        }),
+        allow_empty_backends: false,
+        user_error: false,
+    };
+    let serving = || async {
+        for _ in 0..100 {
+            if tokio::net::TcpStream::connect(address).await.is_ok() {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        false
+    };
+    let (cancel, _canceller) = cancellation::make();
+    let ctx = modules::Ctx::new(cancel);
+    ctx.start(request("")).await.unwrap();
+    assert!(serving().await);
+
+    ctx.restart(request("socks5h://proxy:0")).await.unwrap_err();
+    assert_eq!(ctx.get_status(modules::Type::Web).await, "running");
+    assert!(serving().await);
+
+    ctx.restart(request("socks5h://proxy:1080")).await.unwrap();
+    assert_eq!(ctx.get_status(modules::Type::Web).await, "running");
+    assert!(serving().await);
+}
