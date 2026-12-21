@@ -24,6 +24,8 @@ mod handlers;
 pub mod modules;
 mod run;
 mod socket;
+#[cfg(test)]
+mod test_support;
 mod versioning;
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -559,11 +561,14 @@ async fn run_http_server(
 }
 
 pub fn entrypoint(args: CliArgs) -> Result<()> {
+    // Before check-install, which spawns executors but does not need the token to be valid
+    let auth_token = auth::Token::take_from_env();
+
     if let Some(SubCommand::CheckInstall(ci)) = &args.command {
         return check_install::run(&args, ci);
     }
 
-    let auth_token = auth::Token::from_env()?;
+    let auth_token = auth_token?;
     let config: sync::DArc<Config> = sync::DArc::new(args.load_config()?);
 
     config.base.setup_logging(std::io::stdout())?;

@@ -37,7 +37,8 @@ returns ``403``, even if the request supplies an Authorization header
 
 In either mode, ``POST /llm/check`` treats all provider fields as literals.
 Resolve provider keys on the client before sending them. Installed module
-configuration files still support environment variable expansion
+configuration files still support environment variable expansion, except for
+``GVM_MANAGER_AUTH_TOKEN``: the manager removes it from its environment at startup
 
 Endpoints
 ---------

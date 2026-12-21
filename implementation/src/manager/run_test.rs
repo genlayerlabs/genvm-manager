@@ -1,4 +1,5 @@
 use super::*;
+use crate::manager::test_support;
 use std::sync::atomic::AtomicUsize;
 
 fn test_ctx(retention: &str, permits: usize) -> Ctx {
@@ -20,50 +21,13 @@ fn test_ctx(retention: &str, permits: usize) -> Ctx {
     }
 }
 
-pub(in crate::manager) async fn test_app_ctx() -> sync::DArc<crate::manager::AppContext> {
-    test_app_ctx_with("dev".into()).await
-}
-
-async fn test_app_ctx_with(
+async fn test_app_ctx(
     default_network: serde_json::Value,
 ) -> sync::DArc<crate::manager::AppContext> {
-    test_app_ctx_with_manifest(
-        default_network,
-        "runner_forks: []\nexecutor_versions: {}\n",
-        test_ctx("5m", 2),
-    )
-    .await
-}
-
-async fn test_app_ctx_with_manifest(
-    default_network: serde_json::Value,
-    manifest: &str,
-    run_ctx: Ctx,
-) -> sync::DArc<crate::manager::AppContext> {
-    let manifest_path =
-        std::env::temp_dir().join(format!("genvm-run-test-{}.yaml", rand::random::<u128>()));
-    std::fs::write(&manifest_path, manifest).unwrap();
-    let config: sync::DArc<crate::manager::Config> = sync::DArc::new(
-        serde_json::from_value(serde_json::json!({
-            "threads": 1,
-            "blocking_threads": 1,
-            "log_disable": "",
-            "manifest_path": manifest_path,
-            "chainforks_path": concat!(env!("CARGO_MANIFEST_DIR"), "/../install/data/genvm-chainforks.json"),
-            "default_network": default_network,
-        }))
-        .unwrap(),
-    );
-    let ver_ctx = crate::manager::versioning::Ctx::new(config.clone()).await;
-    std::fs::remove_file(manifest_path).unwrap();
-    let (cancel, _) = cancellation::make();
-    sync::DArc::new(crate::manager::AppContext {
-        mod_ctx: crate::manager::modules::Ctx::new(cancel.clone()),
-        cancel,
-        config,
-        run_ctx,
-        ver_ctx: ver_ctx.unwrap(),
+    test_support::app_ctx(default_network, test_support::NO_LINES, |_| {
+        test_ctx("5m", 2)
     })
+    .await
 }
 
 fn module_request() -> Request {
@@ -528,7 +492,7 @@ async fn cancel_while_queued_consumes_no_permit() {
 async fn permit_queued_run_allows_module_stop_and_rechecks_modules() {
     use crate::manager::modules::{StartRequest, Type};
 
-    let ctx = test_app_ctx().await;
+    let ctx = test_app_ctx("dev".into()).await;
     let config = serde_json::json!({
         "threads": 1,
         "blocking_threads": 1,
@@ -1451,7 +1415,7 @@ fn the_executor_gets_the_active_forks_sorted_and_without_builtins() {
 
 /// The `failed_to_start` error of a module-free run; the test manifest has no lines, so every run fails
 async fn start_error(default_network: serde_json::Value, network: Option<&str>) -> String {
-    let ctx = test_app_ctx_with(default_network).await;
+    let ctx = test_app_ctx(default_network).await;
     let mut req = module_request();
     req.no_modules = true;
     req.network = network.map(str::to_owned);

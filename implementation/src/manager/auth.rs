@@ -9,14 +9,17 @@ use axum::{
 use sha3::Digest as _;
 use subtle::ConstantTimeEq as _;
 
-pub(super) const TOKEN_ENV: &str = "GVM_MANAGER_AUTH_TOKEN";
+const TOKEN_ENV: &str = "GVM_MANAGER_AUTH_TOKEN";
 
 #[derive(Clone)]
 pub(super) struct Token([u8; 32]);
 
 impl Token {
-    pub(super) fn from_env() -> anyhow::Result<Option<Self>> {
-        match std::env::var(TOKEN_ENV) {
+    pub(super) fn take_from_env() -> anyhow::Result<Option<Self>> {
+        let value = std::env::var(TOKEN_ENV);
+        // Child processes and config templates must not inherit the token
+        std::env::remove_var(TOKEN_ENV);
+        match value {
             Ok(value) if !value.is_empty() => {
                 anyhow::ensure!(
                     value.bytes().all(|b| b.is_ascii_graphic()),

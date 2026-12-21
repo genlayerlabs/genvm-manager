@@ -1,10 +1,14 @@
 use super::*;
-use crate::manager::{create_router, run};
+use crate::manager::{create_router, run, test_support};
 use reqwest::{Client, Method};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 async fn serve(token: Option<&str>) -> String {
-    let router = create_router(run::tests::test_app_ctx().await, token.map(Token::new));
+    let app = test_support::app_ctx("dev".into(), test_support::NO_LINES, |config| {
+        run::Ctx::new(config).unwrap()
+    })
+    .await;
+    let router = create_router(app, token.map(Token::new));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
@@ -126,4 +130,39 @@ async fn installed_module_config_remains_available_without_a_token() {
         .await
         .unwrap();
     assert_eq!(req.config, serde_json::Value::Null);
+}
+
+/// Re-executes itself, as the environment is shared with the tests running in parallel
+#[test]
+fn reading_the_token_removes_it_from_the_environment() {
+    const FIXTURE: &str = "GENVM_TEST_TAKE_AUTH_TOKEN";
+
+    if std::env::var_os(FIXTURE).is_some() {
+        let token = Token::take_from_env();
+        assert!(std::env::var_os(TOKEN_ENV).is_none());
+        match std::env::var(FIXTURE).unwrap().as_str() {
+            "valid" => assert!(token.unwrap().is_some()),
+            "invalid" => assert!(token.is_err()),
+            other => panic!("unknown fixture {other}"),
+        }
+        return;
+    }
+
+    for (fixture, value) in [("valid", "secret"), ("invalid", "not a token")] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "manager::auth::tests::reading_the_token_removes_it_from_the_environment",
+            ])
+            .env(FIXTURE, fixture)
+            .env(TOKEN_ENV, value)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{fixture}: {stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 }
