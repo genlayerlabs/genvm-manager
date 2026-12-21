@@ -48,7 +48,7 @@ jobs:
           nix develop '.?submodules=1#audit' --command
           genvm-tool audit --sarif build/audit.sarif
       - name: Publish to code scanning
-        uses: github/codeql-action/upload-sarif@1fc58d04a4d4374f921bdac573c3811c240f9c26 # v4.39.2
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: build/audit.sarif
           category: genvm-tool-audit

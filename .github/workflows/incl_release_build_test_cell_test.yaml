@@ -76,9 +76,9 @@ jobs:
 
       - name: Setup Python
         if: ${{ inputs.setup_python }}
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12'
+          python-version: '3.15'
 
       - name: Download platform artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -125,7 +125,7 @@ jobs:
       # nix at all.
       - name: Push to nix cache
         if: ${{ !cancelled() && inputs.with_nix }}
-        uses: genlayerlabs/github-actions/nix-cache-push@704332c1cdc3ff041ce69904395ef822d0c4f58b # main
+        uses: genlayerlabs/github-actions/nix-cache-push@03ff74efbda857faf9e0b7e67b6ee9ecc9ad0c93 # main
         with:
           token: ${{ secrets.NIX_CACHE_PUSH_TOKEN }}
 
