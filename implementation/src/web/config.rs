@@ -11,6 +11,10 @@ fn default_max_wait_after_loaded() -> common::Timeout {
     common::Timeout::from_secs(60)
 }
 
+fn default_max_websocket_receive_timeout() -> common::Timeout {
+    common::Timeout::from_secs(60)
+}
+
 /// Bearer token for a webdriver sidecar; empty means none. Never serialized or printed
 #[derive(Default, Clone, PartialEq, Eq)]
 pub struct Token(String);
@@ -175,6 +179,10 @@ pub struct Config {
     /// this are clamped (with a warning) to prevent unbounded execution stalls.
     #[serde(default = "default_max_wait_after_loaded")]
     pub max_wait_after_loaded: common::Timeout,
+
+    /// Upper bound for one `WebSocketReceive`; longer waits are clamped
+    #[serde(default = "default_max_websocket_receive_timeout")]
+    pub max_websocket_receive_timeout: common::Timeout,
 
     #[serde(flatten)]
     pub base: genvm_common::BaseConfig,

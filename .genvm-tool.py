@@ -288,6 +288,13 @@ def tests(ctx):
 				build_dir=build_dir,
 				ci=ci,
 			)
+			ctx.collect_dir(
+				'tests/system/websocket',
+				manager_semaphore=manager_semaphore,
+				build_dir=build_dir,
+				reroute_to=build_info['executor_versions']['v0.5'],
+				ci=ci,
+			)
 		ctx.collect_dir(
 			'tests/system/cross-major',
 			manager_service=manager_service,

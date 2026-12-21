@@ -261,7 +261,7 @@ pub struct ResponseJSON {
 /// filtering resolver dropped every resolved address (SSRF guard) becomes a
 /// **non-fatal** `ADDRESS_FORBIDDEN`; redirect policy errors retain their cause.
 /// Other failures become fatal `SENDING_REQUEST` errors.
-fn map_send_error(url: &str, err: reqwest::Error) -> anyhow::Error {
+pub(crate) fn map_send_error(url: &str, err: reqwest::Error) -> anyhow::Error {
     let mut source: Option<&(dyn std::error::Error + 'static)> = Some(&err);
     while let Some(error) = source {
         if let Some(module_err) = error.downcast_ref::<ModuleError>() {

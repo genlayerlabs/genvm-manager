@@ -167,3 +167,22 @@ function Request(ctx, payload)
 
 	lib.reraise_with_fatality(result, false)
 end
+
+function WebSocketConnect(ctx, payload)
+	---@cast payload WebSocketConnectPayload
+
+	local allowlisted = web.check_url(payload.url, web.allowed_websocket_schemas)
+
+	local success, result = pcall(web.rs.websocket_connect, ctx, {
+		url = payload.url,
+		headers = payload.headers,
+		protocols = payload.protocols,
+		unfiltered = allowlisted,
+	})
+
+	if success then
+		return result
+	end
+
+	lib.reraise_with_fatality(result, false)
+end

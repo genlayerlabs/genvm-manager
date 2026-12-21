@@ -97,6 +97,7 @@
     "web-request-body": "Request and response bodies",
     "web-request-signed": "Signed requests",
     "web-request-status": "Status handling",
+    "web-socket": "WebSockets",
 
     "sandbox": "Sandboxing",
     "sandbox-det": "Deterministic sandbox",

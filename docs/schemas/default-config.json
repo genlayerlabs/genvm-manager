@@ -279,6 +279,10 @@
             "$ref": "#/definitions/timeout",
             "description": "upper bound for `post_load_wait` requested by contracts; larger values are clamped (with a warning). Defaults to 60s"
           },
+          "max_websocket_receive_timeout": {
+            "$ref": "#/definitions/timeout",
+            "description": "upper bound for `timeout_ms` of `WebSocketReceive`; larger values are clamped (with a warning). Defaults to 60s"
+          },
           "meta": {
             "type": ["object", "null"],
             "default": null

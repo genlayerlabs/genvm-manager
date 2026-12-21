@@ -155,6 +155,10 @@ Web module:
   ``{ text = ... }`` or ``{ image = ... }`` accordingly.
 - ``Request(ctx, payload)`` — handles ``WebRequest``; must validate the URL against
   ``web.allowed_tld`` / ``web.always_allow_hosts`` before issuing the outbound request.
+- ``WebSocketConnect(ctx, payload)`` — handles ``WebSocketConnect``; must validate the
+  URL as ``Request`` does and return the result of ``web.rs.websocket_connect``. The
+  host serves the other ``WebSocket*`` calls without the script. In a script without
+  this function, connecting is a fatal error.
 
 The third argument ``remaining_gen`` (LLM only) is the remaining generation budget
 in wei as a rational; scripts SHOULD reject requests they cannot finish within the

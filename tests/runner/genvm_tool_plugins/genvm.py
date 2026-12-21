@@ -95,6 +95,7 @@ class ManagerHandle(genvm_tool.tests.exec.service.Handle):
 		log_tasks: list[asyncio.Task] | None,
 		socket_path: Path | None = None,
 		restart: typing.Callable[[], typing.Awaitable['ManagerHandle']] | None = None,
+		auth_token: str | None = None,
 	):
 		self._port = port
 		self._socket_path = socket_path
@@ -102,6 +103,7 @@ class ManagerHandle(genvm_tool.tests.exec.service.Handle):
 		self._log_file = log_file
 		self._log_tasks = log_tasks
 		self._restart = restart
+		self.headers = {'Authorization': f'Bearer {auth_token}'} if auth_token else {}
 
 	@property
 	def port(self) -> int | None:
@@ -128,7 +130,9 @@ class ManagerHandle(genvm_tool.tests.exec.service.Handle):
 				if self._socket_path is not None
 				else None
 			)
-			async with aiohttp.ClientSession(connector=connector) as session:
+			async with aiohttp.ClientSession(
+				connector=connector, headers=self.headers
+			) as session:
 				async with session.get(
 					'http://localhost/status'
 					if self._socket_path is not None
@@ -176,6 +180,7 @@ class ManagerService(genvm_tool.tests.exec.service.Service):
 		port: int | None = None,
 		config: Mapping[str, typing.Any] | None = None,
 		socket_path: Path | None = None,
+		auth_token: str | None = None,
 	):
 		self._bin_path = bin_path
 		self._log_path = log_path
@@ -184,6 +189,7 @@ class ManagerService(genvm_tool.tests.exec.service.Service):
 		self._port = port
 		self._config = dict(config or {})
 		self._socket_path = socket_path
+		self._auth_token = auth_token
 		self._has_started = False
 
 	async def start(self) -> ManagerHandle:
@@ -242,6 +248,9 @@ class ManagerService(genvm_tool.tests.exec.service.Service):
 			stdin=asyncio.subprocess.DEVNULL,
 			stdout=asyncio.subprocess.PIPE if use_pipe else asyncio.subprocess.DEVNULL,
 			stderr=asyncio.subprocess.PIPE if use_pipe else asyncio.subprocess.DEVNULL,
+			env={**os.environ, 'GVM_MANAGER_AUTH_TOKEN': self._auth_token}
+			if self._auth_token
+			else None,
 			start_new_session=True,
 		)
 
@@ -263,6 +272,7 @@ class ManagerService(genvm_tool.tests.exec.service.Service):
 			log_file,
 			log_tasks,
 			socket_path=self._socket_path,
+			auth_token=self._auth_token,
 		)
 
 		return handle
