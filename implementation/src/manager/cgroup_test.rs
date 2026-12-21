@@ -146,10 +146,10 @@ impl Fixture {
 
         let mut run_ctx = test_ctx("5m", 3);
         run_ctx.executors_path = dir.clone();
-        let app = test_app_ctx_with_manifest(
+        let app = test_support::app_ctx(
             "dev".into(),
             "runner_forks: []\nexecutor_versions:\n  v0.4.0:\n    fork: genvm/executor/v0.4\n",
-            run_ctx,
+            |_| run_ctx,
         )
         .await;
         Self { app, dir }

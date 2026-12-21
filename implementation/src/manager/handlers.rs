@@ -1,7 +1,7 @@
 use anyhow::Result;
 use axum::Json;
 use genvm_common::*;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -48,10 +48,8 @@ pub async fn handle_module_stop(
 
 pub async fn handle_module_start(
     ctx: sync::DArc<AppContext>,
-    calldata: serde_json::Value,
+    req: modules::StartRequest,
 ) -> Result<Json<serde_json::Value>> {
-    let req = serde_json::from_value::<modules::StartRequest>(calldata)?;
-
     ctx.mod_ctx.start(req).await?;
 
     Ok(Json(serde_json::json!({"result": "module_started"})))
@@ -59,10 +57,8 @@ pub async fn handle_module_start(
 
 pub async fn handle_module_restart(
     ctx: sync::DArc<AppContext>,
-    calldata: serde_json::Value,
+    req: modules::StartRequest,
 ) -> Result<Json<serde_json::Value>> {
-    let req = serde_json::from_value::<modules::StartRequest>(calldata)?;
-
     ctx.mod_ctx.restart(req).await?;
 
     Ok(Json(serde_json::json!({"result": "module_restarted"})))
@@ -270,17 +266,6 @@ fn build_check_backend(config_data: &LlmProviderConfig) -> Result<llm::config::B
         },
         "key": config_data.key
     });
-
-    // the key arrives as `${ENV[NAME]}` and is resolved against the manager's own
-    // environment; without these vars the templater expands it to an empty string
-    let mut vars = HashMap::new();
-    genvm_common::populate_default_config_vars(&mut vars)?;
-
-    let backend = genvm_common::templater::patch_json(
-        &vars,
-        backend,
-        &genvm_common::templater::DOLLAR_UNFOLDER_RE,
-    )?;
 
     Ok(serde_json::from_value(backend)?)
 }
