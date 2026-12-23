@@ -439,8 +439,10 @@ class LineContext:
 		self.codegen_phony.add_dependency(out)
 
 	def register_standard_codegen(self) -> None:
-		"""Per-line generated files inside this line's executor/runner source tree."""
+		"""Per-line generated files inside this line's executor, runner and spec trees."""
 		data = self.exec_root / 'executor' / 'codegen' / 'data'
+		spec_appendix = self.exec_root / 'docs/website/src/spec/appendix'
+		has_spec = spec_appendix.is_dir()
 		self.codegen(
 			self.exec_root / 'executor/crates/sdk-rs/src/abi/consts.rs',
 			'rust',
@@ -451,6 +453,8 @@ class LineContext:
 			'python',
 			data / 'public-abi.json',
 		)
+		if has_spec:
+			self.codegen(spec_appendix / 'constants.rst', 'rst', data / 'public-abi.json')
 		pending_abi = data / 'public-abi-pending.json'
 		if pending_abi.exists():
 			self.codegen(
@@ -458,6 +462,15 @@ class LineContext:
 				'rust',
 				pending_abi,
 			)
+			if has_spec:
+				# Its own page and anchors, so the spec can reference staged
+				# constants without feeding the runner-hashed `public_abi.py`
+				self.codegen(
+					spec_appendix / 'constants-pending.rst',
+					'rst',
+					pending_abi,
+					['--rst-anchor-ns=pending'],
+				)
 		internal_constants = data / 'internal-constants.json'
 		if internal_constants.exists():
 			self.codegen(
@@ -465,6 +478,12 @@ class LineContext:
 				'rust',
 				internal_constants,
 			)
+			if has_spec:
+				self.codegen(
+					spec_appendix / 'internal-constants.rst',
+					'rst',
+					internal_constants,
+				)
 
 	def register_standard_crates(self) -> None:
 		"""
