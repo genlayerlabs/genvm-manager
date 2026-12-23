@@ -329,14 +329,6 @@ def main(ctx: common.Context, args) -> int:
 		source_dir / 'docs/website/src/impl-spec/appendix/manager-socket-consts.rst'
 	)
 	public_abi_py = source_dir / 'tests/runner/origin/public_abi.py'
-	# The spec lives in the line it specifies
-	spec_appendix = primary_exec_root / 'docs/website/src/spec/appendix'
-	constants_rst = spec_appendix / 'constants.rst'
-	internal_constants_rst = spec_appendix / 'internal-constants.rst'
-	# Public-ABI constants staged for a future release: documented in their own
-	# appendix page so the spec can reference them, without feeding the
-	# runner-hashed `public_abi.py`. Empty while nothing is staged.
-	constants_pending_rst = spec_appendix / 'constants-pending.rst'
 
 	n.codegen(host_fns_rs, 'rust', shared_data / 'host-fns.json')
 	n.codegen(host_fns_py, 'python', shared_data / 'host-fns.json')
@@ -344,18 +336,6 @@ def main(ctx: common.Context, args) -> int:
 	n.codegen(manager_api_py, 'python', shared_data / 'manager-api.json')
 	n.codegen(manager_socket_consts_rst, 'rst', shared_data / 'manager-api.json')
 	n.codegen(public_abi_py, 'python', p_data / 'public-abi.json')
-	n.codegen(constants_rst, 'rst', p_data / 'public-abi.json')
-	n.codegen(
-		internal_constants_rst,
-		'rst',
-		p_data / 'internal-constants.json',
-	)
-	n.codegen(
-		constants_pending_rst,
-		'rst',
-		p_data / 'public-abi-pending.json',
-		['--rst-anchor-ns=pending'],
-	)
 	for out in (
 		host_fns_rs,
 		host_fns_py,
@@ -363,9 +343,6 @@ def main(ctx: common.Context, args) -> int:
 		manager_api_py,
 		manager_socket_consts_rst,
 		public_abi_py,
-		constants_rst,
-		internal_constants_rst,
-		constants_pending_rst,
 	):
 		codegen_phony.add_dependency(out)
 

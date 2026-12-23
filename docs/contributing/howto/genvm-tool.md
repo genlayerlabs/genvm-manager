@@ -28,13 +28,14 @@ hand. Host protocol data is shared, per-line data lives in
 | `crates/modules-interfaces/codegen/data/host-fns.json` | `…/src/host_fns.rs`, `tests/runner/origin/host_fns.py` |
 | `crates/modules-interfaces/codegen/data/manager-api.json` | `…/src/manager_api.rs`, `tests/runner/origin/manager_api.py`, `docs/website/src/impl-spec/appendix/manager-socket-consts.rst` |
 
-Per line, with the manager-global outputs taken from the primary line only:
+Per line, under `executors/<line>.x/`, with `tests/runner/origin/public_abi.py`
+taken from the primary line only. Lines without a spec get no `.rst` pages:
 
-| Data | Per-line output | From the primary line only |
-|---|---|---|
-| `public-abi.json` | `executor/crates/sdk-rs/src/abi/consts.rs`, `runners/genlayer-py-std/src/genlayer/vm/public_abi.py` | `tests/runner/origin/public_abi.py`, `executors/<line>.x/docs/website/src/spec/appendix/constants.rst` |
-| `public-abi-pending.json` | `executor/crates/common/src/public_abi_pending.rs` | `executors/<line>.x/docs/website/src/spec/appendix/constants-pending.rst` |
-| `internal-constants.json` | `executor/crates/common/src/internal_constants.rs` | `executors/<line>.x/docs/website/src/spec/appendix/internal-constants.rst` |
+| Data | Generated |
+|---|---|
+| `public-abi.json` | `executor/crates/sdk-rs/src/abi/consts.rs`, `runners/genlayer-py-std/src/genlayer/vm/public_abi.py`, `docs/website/src/spec/appendix/constants.rst` |
+| `public-abi-pending.json` | `executor/crates/common/src/public_abi_pending.rs`, `docs/website/src/spec/appendix/constants-pending.rst` |
+| `internal-constants.json` | `executor/crates/common/src/internal_constants.rs`, `docs/website/src/spec/appendix/internal-constants.rst` |
 
 ## Suite Layout
 
